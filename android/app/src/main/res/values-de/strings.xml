@@ -172,7 +172,7 @@
     <string name="speed">Tempo</string>
     <string name="personal">Persönliche Vorschläge</string>
     <string name="personal_on">Aus meinem Hören lernen</string>
-    <string name="personal_text">Alles Gelernte bleibt auf diesem Gerät. Neue Folgen kommen direkt von den Podcasts, denen du folgst.</string>
+    <string name="personal_text">Alles Gelernte bleibt auf diesem Gerät. Neue Folgen kommen direkt von den Podcasts, die du abonniert hast.</string>
     <string name="personal_view">Was SwissEcho gelernt hat</string>
     <string name="personal_empty">Noch nichts. Es beginnt nach zwei Minuten Hören.</string>
     <string name="personal_clear">Alles Gelernte löschen</string>
@@ -185,6 +185,17 @@
     <string name="podcasts_mine">Deine Podcasts</string>
     <string name="podcasts_latest">Neuste Folge</string>
     <string name="podcasts_none">Kein Podcast gefunden</string>
+    <string name="subscribe">Abonnieren</string>
+    <string name="subscribed">Abonniert</string>
+    <string name="unsubscribe">Nicht mehr abonnieren</string>
+    <string name="inbox">Posteingang</string>
+    <string name="inbox_new">%1$d neu</string>
+    <string name="inbox_empty">Nichts Neues. Hier erscheinen neue Folgen der Podcasts, die du abonniert hast.</string>
+    <string name="inbox_heard">Schon gehört</string>
+    <string name="inbox_all_heard">Alles gehört</string>
+    <string name="new_episode">Neu</string>
+    <string name="clear_away">Wegräumen</string>
+    <string name="shownotes">Shownotes</string>
     <string name="show_all">Alle anzeigen</string>
     <string name="topic_top">Beliebteste</string>
     <string name="topic_news">News &amp; Gespräche</string>

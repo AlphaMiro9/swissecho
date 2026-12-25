@@ -185,6 +185,17 @@
     <string name="podcasts_mine">Your podcasts</string>
     <string name="podcasts_latest">Latest episode</string>
     <string name="podcasts_none">No podcast found</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="unsubscribe">Unsubscribe</string>
+    <string name="inbox">Inbox</string>
+    <string name="inbox_new">%1$d new</string>
+    <string name="inbox_empty">Nothing new. New episodes of the podcasts you subscribe to show up here.</string>
+    <string name="inbox_heard">Already played</string>
+    <string name="inbox_all_heard">Mark all as played</string>
+    <string name="new_episode">New</string>
+    <string name="clear_away">Clear away</string>
+    <string name="shownotes">Show notes</string>
     <string name="show_all">Show all</string>
     <string name="topic_top">Top podcasts</string>
     <string name="topic_news">News &amp; talk</string>

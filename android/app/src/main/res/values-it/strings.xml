@@ -185,6 +185,17 @@
     <string name="podcasts_mine">I tuoi podcast</string>
     <string name="podcasts_latest">Ultima puntata</string>
     <string name="podcasts_none">Nessun podcast trovato</string>
+    <string name="subscribe">Iscriviti</string>
+    <string name="subscribed">Iscritto</string>
+    <string name="unsubscribe">Annulla iscrizione</string>
+    <string name="inbox">In arrivo</string>
+    <string name="inbox_new">%1$d nuovi</string>
+    <string name="inbox_empty">Niente di nuovo. Qui appaiono i nuovi episodi dei podcast a cui sei iscritto.</string>
+    <string name="inbox_heard">Già ascoltati</string>
+    <string name="inbox_all_heard">Segna tutti ascoltati</string>
+    <string name="new_episode">Nuovo</string>
+    <string name="clear_away">Metti via</string>
+    <string name="shownotes">Note dell\'episodio</string>
     <string name="show_all">Mostra tutti</string>
     <string name="topic_top">I più ascoltati</string>
     <string name="topic_news">Notizie</string>

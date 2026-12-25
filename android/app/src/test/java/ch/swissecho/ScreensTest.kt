@@ -126,6 +126,25 @@ open class ScreensTest {
             shot("05-karte-$name")
         }
         rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        FakeFeeds().use { feeds ->
+            rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow) }
+            tab(R.string.podcasts_tab)
+            rule.waitUntil(10_000) { rule.onAllNodesWithText(rule.activity.getString(R.string.inbox_new, 4)).fetchSemanticsNodes().isNotEmpty() }
+            shot("17-posteingang-karte")
+            rule.onNodeWithText(text(R.string.inbox)).performClick()
+            rule.waitForIdle()
+            rule.runOnUiThread { r.markSeen("https://example.org/1-1.mp3") }
+            shot("17-posteingang")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            rule.onNodeWithTag("podcasts").performScrollToNode(hasText(text(R.string.podcasts_mine)))
+            rule.onAllNodesWithText("Alpenfunk").onFirst().performClick()
+            Thread.sleep(500)
+            shot("17-podcast-abonniert")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); feeds.shows.forEach(r::toggleFollow) }
+            rule.waitForIdle()
+        }
+        tab(R.string.map)
         tab(R.string.podcasts_tab)
         // Mit Netz füllt sich die Seite, ohne zeigt sie den Hinweis; beides soll gut aussehen.
         Thread.sleep(4000)

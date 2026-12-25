@@ -1,5 +1,6 @@
 package ch.swissecho
 
+import ch.swissecho.ui.notesHtml
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import ch.swissecho.ui.lineOf
@@ -143,6 +144,14 @@ class LogicTest {
             listOf(Group("", listOf("a")), Group("Pop", listOf("b", "c"))),
             tidy(listOf(Group("Pop", listOf("b")), Group("", listOf("a", "b")), Group(" Pop ", listOf("c", "a")))),
         )
+    }
+
+    @Test
+    fun notesBecomeHtmlWithLinks() {
+        assertEquals("A &lt; B &amp; C<br><a href=\"https://e.org/x\">https://e.org/x</a>.", notesHtml("A < B & C\nhttps://e.org/x."))
+        // Bestehende Links werden nicht doppelt verpackt, Zählbilder nicht geladen.
+        assertEquals("<a href=\"https://e.org\">https://e.org</a>", notesHtml("<a href=\"https://e.org\">https://e.org</a><img src=\"https://t.org/1.gif\">"))
+        assertEquals("<p>Mehr: <a href=\"https://e.org\">https://e.org</a></p>", notesHtml("<p>Mehr: https://e.org</p>"))
     }
 
     @Test

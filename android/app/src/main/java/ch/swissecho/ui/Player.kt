@@ -1,5 +1,7 @@
 package ch.swissecho.ui
 
+import ch.swissecho.settings
+import ch.swissecho.metered
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.Role
@@ -431,7 +433,15 @@ private fun Extras(player: PlayerViewModel, repository: Repository, onSleep: () 
         val radio = player.clip == null
         // Folgen lassen sich laden, Aufnahmen liegen schon auf dem Gerät.
         val entry = if (radio) null else repository.started.firstOrNull { CLIP + it.url == player.clip?.id }
-        val count = if (radio || entry != null) 3 else 2
+        val context = LocalContext.current
+        // Der Knopf erscheint nur, wenn der Podcast etwas geschrieben hat.
+        val notes by produceState("", entry?.url) {
+            value = ""
+            if (entry != null) value = Programme.notes(entry.url, entry.title, entry.showId, !(context.settings.wifiOnly && context.metered))
+        }
+        var reading by rememberSaveable { mutableStateOf(false) }
+        if (reading && entry != null && notes.isNotBlank()) NotesSheet(entry.title, 0, notes) { reading = false }
+        val count = (if (radio || entry != null) 3 else 2) + if (notes.isNotBlank()) 1 else 0
         if (radio) {
             val recording = player.recordingSince > 0
             ShapeButton(
@@ -447,6 +457,7 @@ private fun Extras(player: PlayerViewModel, repository: Repository, onSleep: () 
                 DownloadButton(entry.url, entry.url, colors.onSecondaryContainer, Modifier.fillMaxSize()) { downloads.start(entry.url, entry) }
             }
         }
+        if (notes.isNotBlank()) ShapeButton(R.drawable.ic_info, stringResource(R.string.shownotes), part, iconSize = 24, shape = groupShape(1, count)) { reading = true }
         val asleep = player.sleepMinutes > 0
         ShapeButton(
             R.drawable.ic_moon, stringResource(R.string.sleep), part.semantics { selected = asleep },

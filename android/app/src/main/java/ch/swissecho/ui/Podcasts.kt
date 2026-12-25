@@ -1,5 +1,13 @@
 package ch.swissecho.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
+import ch.swissecho.metered
+import kotlinx.coroutines.CoroutineScope
+import android.content.Context
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -126,6 +134,8 @@ private val PATH = listSaver<List<Place>, String>(
     },
 )
 
+private const val INBOX = "posteingang"
+
 /** Lässt ein Titelbild von der Reihe auf die Seite des Podcasts fliegen. */
 private class Covers(val shared: SharedTransitionScope, val visible: AnimatedVisibilityScope) {
     @Composable
@@ -145,13 +155,14 @@ fun PodcastsScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, 
         AnimatedContent(path, transitionSpec = { fadeIn() togetherWith fadeOut() }, contentKey = { it.size to it.last() }, label = "podcasts") { shown ->
             val covers = remember(this) { Covers(this@SharedTransitionLayout, this) }
             val place = shown.last()
-            holder.SaveableStateProvider("${shown.size} ${place.topic} ${place.show?.id}") {
+            holder.SaveableStateProvider("${shown.size} ${place.topic} ${place.show?.id} ${place.from}") {
                 val pick = { show: Show, from: String -> open(Place(show = show, from = from)) }
                 when {
                     place.show != null -> ShowPage(place.show, place.from, covers, player, repository, bottom, back)
                     place.topic != null -> TopicPage(place.topic, covers, bottom, back, pick)
+                    place.from == INBOX -> InboxPage(player, repository, bottom, back)
                     place.searching -> SearchPage(covers, bottom, back, pick)
-                    else -> Overview(covers, player, repository, bottom, { open(Place(topic = it)) }, { open(Place(searching = true)) }, pick)
+                    else -> Overview(covers, player, repository, bottom, { open(Place(topic = it)) }, { open(Place(searching = true)) }, { open(Place(from = INBOX)) }, pick)
                 }
             }
         }
@@ -179,6 +190,7 @@ private fun Overview(
     bottom: Dp,
     onTopic: (Topic) -> Unit,
     onSearch: () -> Unit,
+    onInbox: () -> Unit,
     onShow: (Show, String) -> Unit,
 ) {
     var attempt by rememberSaveable { mutableStateOf(0) }
@@ -225,6 +237,7 @@ private fun Overview(
             item(key = "fehler") { Offline { attempt++ } }
             return@LazyColumn
         }
+        if (repository.podcasts.isNotEmpty()) item(key = INBOX) { InboxCard(repository, attempt, onInbox) }
         item(key = "buehne") { Stage(top.take(10), covers, onShow) }
         if (started.isNotEmpty()) {
             item(key = "weiter") {
@@ -242,7 +255,7 @@ private fun Overview(
         if (repository.podcasts.isNotEmpty()) {
             item(key = "meine") {
                 Heading(stringResource(R.string.podcasts_mine))
-                Shelf(repository.podcasts, "meine", covers, false, onShow, onRemove = repository::toggleFollow)
+                Shelf(repository.podcasts, "meine", covers, false, onShow, R.string.unsubscribe, onRemove = repository::toggleFollow)
             }
         }
         if (similar.size >= 4) {
@@ -435,34 +448,12 @@ private fun SearchPage(covers: Covers, bottom: Dp, back: () -> Unit, onShow: (Sh
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ShowPage(show: Show, from: String, covers: Covers, player: PlayerViewModel, repository: Repository, bottom: Dp, back: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var attempt by rememberSaveable { mutableStateOf(0) }
-    var opening by remember { mutableStateOf<String?>(null) }
+    val opener = rememberOpener(player, repository)
     val episodes by produceState<Pair<Boolean, List<Episode>?>>(false to null, show.id, attempt) {
         value = false to null
         value = true to Programme.episodes(show)
-    }
-    fun play(e: Episode) {
-        if (opening != null) return
-        opening = e.id
-        scope.launch {
-            val address = context.downloads.address(e)
-            opening = null
-            if (address == null) Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
-            else player.playClip(address, e.title, e.show.ifEmpty { show.title }, e.image.ifEmpty { show.image }, e.duration, show.id)
-        }
-    }
-    fun save(e: Episode) {
-        if (opening != null) return
-        opening = e.id
-        scope.launch {
-            val address = Programme.address(e)
-            opening = null
-            if (address == null) Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
-            else context.downloads.start(e.id, Started(address, e.title, e.show.ifEmpty { show.title }, e.image.ifEmpty { show.image }, e.duration, show.id))
-        }
     }
     val list = episodes.second.orEmpty()
     Box(Modifier.fillMaxSize()) {
@@ -495,16 +486,20 @@ private fun ShowPage(show: Show, from: String, covers: Covers, player: PlayerVie
                             style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Row(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button({ list.firstOrNull()?.let(::play) }, Modifier.height(60.dp), enabled = list.isNotEmpty()) {
+                    // Auf schmalen Bildschirmen und bei grosser Schrift untereinander.
+                    FlowRow(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ list.firstOrNull()?.let { opener.play(show, it) } }, Modifier.height(60.dp), enabled = list.isNotEmpty()) {
                             Icon(painterResource(R.drawable.ic_play), null, Modifier.padding(end = 8.dp))
                             Text(stringResource(R.string.podcasts_latest), style = MaterialTheme.typography.titleMedium)
                         }
                         val follows = repository.follows(show)
-                        ShapeButton(
-                            if (follows) R.drawable.ic_heart else R.drawable.ic_heart_outline,
-                            stringResource(if (follows) R.string.favorite_remove else R.string.favorite_add), Modifier.size(60.dp),
-                        ) { repository.toggleFollow(show) }
+                        FilledTonalButton(
+                            { repository.toggleFollow(show) }, Modifier.height(60.dp).semantics { selected = follows },
+                            colors = if (follows) ButtonDefaults.filledTonalButtonColors(containerColor = colors.surfaceContainerHighest, contentColor = colors.onSurface) else ButtonDefaults.filledTonalButtonColors(),
+                        ) {
+                            Icon(painterResource(if (follows) R.drawable.ic_check else R.drawable.ic_add), null, Modifier.padding(end = 8.dp))
+                            Text(stringResource(if (follows) R.string.subscribed else R.string.subscribe), style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                 }
             }
@@ -513,37 +508,161 @@ private fun ShowPage(show: Show, from: String, covers: Covers, player: PlayerVie
                 episodes.second == null -> item { Offline { attempt++ } }
                 list.isEmpty() -> item { Empty(R.string.episodes_empty) }
             }
-            items(list, key = { it.id }) { e -> EpisodeRow(e, repository, player, opening == e.id, { save(e) }) { play(e) } }
+            items(list, key = { it.id }) { e -> EpisodeRow(show, e, repository, player, opener) }
         }
     }
 }
 
+/** Spielt und lädt Folgen; manche nennen ihre Adresse erst auf Nachfrage, solange dreht sich [opening]. */
+private class Opener(private val context: Context, private val scope: CoroutineScope, private val player: PlayerViewModel, private val repository: Repository) {
+    var opening by mutableStateOf<String?>(null)
+        private set
+
+    private fun with(e: Episode, find: suspend () -> String?, use: (String) -> Unit) {
+        if (opening != null) return
+        opening = e.id
+        scope.launch {
+            val address = find()
+            opening = null
+            if (address == null) Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() else use(address)
+        }
+    }
+
+    fun play(show: Show, e: Episode) = with(e, { context.downloads.address(e) }) {
+        repository.markSeen(e.key)
+        player.playClip(it, e.title, e.show.ifEmpty { show.title }, e.image.ifEmpty { show.image }, e.duration, show.id)
+    }
+
+    fun save(show: Show, e: Episode) = with(e, { Programme.address(e) }) {
+        context.downloads.start(e.id, Started(it, e.title, e.show.ifEmpty { show.title }, e.image.ifEmpty { show.image }, e.duration, show.id))
+    }
+}
+
 @Composable
-private fun EpisodeRow(e: Episode, repository: Repository, player: PlayerViewModel, busy: Boolean, onSave: () -> Unit, onPlay: () -> Unit) {
+private fun rememberOpener(player: PlayerViewModel, repository: Repository): Opener {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return remember(player) { Opener(context, scope, player, repository) }
+}
+
+/** Eine Folge mit Shownotes, Laden und Abspielen; im Posteingang mit Titelbild, Punkt für Neues und Wegräumen. */
+@Composable
+private fun EpisodeRow(
+    show: Show, e: Episode, repository: Repository, player: PlayerViewModel, opener: Opener,
+    modifier: Modifier = Modifier, inbox: Boolean = false, onClear: (() -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val id = CLIP + e.url
     val active = e.url.isNotEmpty() && player.clip?.id == id
+    var reading by rememberSaveable { mutableStateOf(false) }
+    val quiet = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+    Removable(
+        stringResource(R.string.clear_away), onClear, { opener.play(show, e) },
+        modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+            .background(if (active) colors.primaryContainer else colors.surfaceContainer.copy(alpha = 0.85f)),
+    ) {
+        Column(Modifier.padding(start = if (inbox) 14.dp else 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (inbox) ClipArt(e.image.ifEmpty { show.image }, Modifier.padding(end = 14.dp).size(60.dp).clip(RoundedCornerShape(18.dp)))
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    val date = if (e.time > 0) DateUtils.getRelativeTimeSpanString(e.time, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() else null
+                    val length = if (e.duration > 0) stringResource(R.string.minutes, ((e.duration + 30_000) / 60_000).toInt().coerceAtLeast(1)) else null
+                    if (inbox) {
+                        val fresh = e.key !in repository.seen
+                        val label = stringResource(R.string.new_episode)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (fresh) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape).background(colors.primary).semantics { contentDescription = label })
+                            Text(show.title, color = if (fresh) colors.primary else quiet, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Text(listOfNotNull(date, length).joinToString(" · "), color = quiet, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        e.title, Modifier.padding(top = 2.dp), color = if (active) colors.onPrimaryContainer else colors.onSurface,
+                        style = MaterialTheme.typography.titleMedium, maxLines = if (inbox) 2 else 3, overflow = TextOverflow.Ellipsis,
+                    )
+                    Progress(remember(id, player.clip) { repository.position(id) }, e.duration)
+                }
+                DownloadButton(e.id, e.url, quiet, Modifier.padding(end = 4.dp)) { opener.save(show, e) }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
+                    if (opener.opening == e.id) CircularProgressIndicator(Modifier.size(24.dp), color = colors.onPrimary, strokeWidth = 3.dp)
+                    else Icon(painterResource(R.drawable.ic_play), stringResource(R.string.play), tint = colors.onPrimary)
+                }
+            }
+            val preview = rememberPreview(e.notes)
+            if (preview.isNotEmpty()) {
+                Row(
+                    Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .clickable(onClickLabel = stringResource(R.string.shownotes)) { reading = true }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_info), null, Modifier.size(20.dp), tint = if (active) quiet else colors.primary)
+                    Text(preview, Modifier.padding(start = 10.dp), color = quiet, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    if (reading) NotesSheet(e.title, e.time, e.notes) { reading = false }
+}
+
+/** Neue Folgen aller Abos: erst false, dann der Stand; ohne Liste war nichts erreichbar. */
+@Composable
+private fun rememberInbox(repository: Repository, attempt: Int): Pair<Boolean, List<Pair<Show, Episode>>?> {
+    val context = LocalContext.current
+    val found by produceState<Pair<Boolean, List<Pair<Show, Episode>>?>>(false to null, repository.podcasts, attempt) {
+        // "Nur über WLAN" gilt auch hier.
+        value = true to if (context.settings.wifiOnly && context.metered) null else Podcasts.inbox(repository.podcasts)
+    }
+    return found.first to found.second?.filter { it.second.key !in repository.cleared }
+}
+
+/** Führt oben auf der Seite in den Posteingang und sagt, ob es Neues gibt. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun InboxCard(repository: Repository, attempt: Int, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val fresh = rememberInbox(repository, attempt).second.orEmpty().count { it.second.key !in repository.seen }
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(if (active) colors.primaryContainer else colors.surfaceContainer.copy(alpha = 0.85f)).clickable(onClick = onPlay)
-            .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(if (fresh > 0) colors.primaryContainer else colors.surfaceContainerHigh).clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 4.dp)) {
-            val date = if (e.time > 0) DateUtils.getRelativeTimeSpanString(e.time, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() else null
-            val length = if (e.duration > 0) stringResource(R.string.minutes, ((e.duration + 30_000) / 60_000).toInt().coerceAtLeast(1)) else null
-            val quiet = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
-            Text(listOfNotNull(date, length).joinToString(" · "), color = quiet, style = MaterialTheme.typography.labelMedium)
-            Text(
-                e.title, Modifier.padding(top = 2.dp), color = if (active) colors.onPrimaryContainer else colors.onSurface,
-                style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            )
-            Progress(remember(id, player.clip) { repository.position(id) }, e.duration)
+        val content = if (fresh > 0) colors.onPrimaryContainer else colors.onSurface
+        Icon(painterResource(R.drawable.ic_inbox), null, tint = content)
+        Text(stringResource(R.string.inbox), Modifier.weight(1f).padding(start = 16.dp), color = content, style = MaterialTheme.typography.titleMediumEmphasized)
+        if (fresh > 0) Text(stringResource(R.string.inbox_new, fresh), Modifier.clip(CircleShape).background(colors.primary).padding(horizontal = 12.dp, vertical = 5.dp), color = colors.onPrimary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Der Posteingang: oben Ungehörtes aus allen Abos, darunter das schon Gehörte der letzten 30 Tage. */
+@Composable
+private fun InboxPage(player: PlayerViewModel, repository: Repository, bottom: Dp, back: () -> Unit) {
+    var attempt by rememberSaveable { mutableStateOf(0) }
+    val (ready, list) = rememberInbox(repository, attempt)
+    val opener = rememberOpener(player, repository)
+    // Was man hier antippt, bleibt bis zum Verlassen an seinem Platz, statt unter dem Finger wegzuspringen.
+    val before = remember { repository.seen }
+    var all by remember { mutableStateOf(false) }
+    val (heard, fresh) = list.orEmpty().partition { it.second.key in if (all) repository.seen else before }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Bar(stringResource(R.string.inbox), back) }
+            if (fresh.any { it.second.key !in repository.seen }) {
+                TextButton({ fresh.forEach { repository.markSeen(it.second.key) }; all = true }, Modifier.padding(end = 12.dp)) { Text(stringResource(R.string.inbox_all_heard)) }
+            }
         }
-        DownloadButton(e.id, e.url, if (active) colors.onPrimaryContainer else colors.onSurfaceVariant, Modifier.padding(end = 4.dp), onSave)
-        Box(Modifier.size(44.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = colors.onPrimary, strokeWidth = 3.dp)
-            else Icon(painterResource(R.drawable.ic_play), stringResource(R.string.play), tint = colors.onPrimary)
+        LazyColumn(Modifier.fillMaxSize().testTag(INBOX), contentPadding = PaddingValues(bottom = bottom)) {
+            when {
+                !ready -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Microphone(Modifier.height(130.dp)) } }
+                list == null -> item { Offline { attempt++ } }
+                fresh.isEmpty() -> item { Empty(R.string.inbox_empty) }
+            }
+            items(fresh, key = { it.second.key }) { (show, e) ->
+                EpisodeRow(show, e, repository, player, opener, Modifier.animateItem(), true) { repository.clearAway(e.key) }
+            }
+            if (heard.isNotEmpty()) item(key = "gehoert") { Heading(stringResource(R.string.inbox_heard)) }
+            items(heard, key = { it.second.key }) { (show, e) ->
+                EpisodeRow(show, e, repository, player, opener, Modifier.animateItem(), true) { repository.clearAway(e.key) }
+            }
         }
     }
 }

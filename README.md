@@ -8,7 +8,8 @@ Alle Schweizer Radios, Webradios und Podcasts in einer App für Android. Ohne Ko
 
 - Über 500 Sender, auf der Karte, nach Genre oder nach Beliebtheit
 - Laufendes Programm bis zu 30 Minuten zurückspulen und aufnehmen
-- Podcasts zum Herunterladen, Schlaftimer, Wecker, Widget, Chromecast und Android Auto
+- Podcasts abonnieren mit Posteingang, Shownotes und Download
+- Schlaftimer, Wecker, Widget, Chromecast und Android Auto
 - Vorschläge, die nur auf deinem Gerät entstehen
 
 Die APK läuft auf Handys mit 64-Bit-ARM. Android fragt beim ersten Mal, ob du Apps aus dieser Quelle installieren möchtest.

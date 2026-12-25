@@ -185,6 +185,17 @@
     <string name="podcasts_mine">Tes podcasts</string>
     <string name="podcasts_latest">Ultima episoda</string>
     <string name="podcasts_none">Chattà nagin podcast</string>
+    <string name="subscribe">Abunar</string>
+    <string name="subscribed">Abunà</string>
+    <string name="unsubscribe">Betg pli abunar</string>
+    <string name="inbox">Posta entrada</string>
+    <string name="inbox_new">%1$d novs</string>
+    <string name="inbox_empty">Nagut nov. Qua cumparan novs episodis dals podcasts che ti has abunà.</string>
+    <string name="inbox_heard">Gia tadlà</string>
+    <string name="inbox_all_heard">Tut è tadlà</string>
+    <string name="new_episode">Nov</string>
+    <string name="clear_away">Metter davent</string>
+    <string name="shownotes">Notizias da l\'episodi</string>
     <string name="show_all">Mussar tuts</string>
     <string name="topic_top">Ils pli populars</string>
     <string name="topic_news">Novitads</string>

@@ -29,7 +29,7 @@ data class Airing(val title: String, val start: Long, val end: Long)
 data class Show(val id: String, val title: String, val lead: String, val image: String)
 
 /** Eine Folge; ohne [url] muss sie über [urn] nachgeschlagen werden. */
-data class Episode(val id: String, val title: String, val show: String, val time: Long, val duration: Long, val url: String, val urn: String, val image: String) {
+data class Episode(val id: String, val title: String, val show: String, val time: Long, val duration: Long, val url: String, val urn: String, val image: String, val notes: String = "") {
     /** Woran die App erkennt, ob sie schon einmal lief. */
     val key get() = url.ifEmpty { id }
 }
@@ -61,12 +61,15 @@ fun parseDuration(text: String): Long {
 object Programme {
     private const val SRG = "https://il.srgssr.ch/integrationlayer/2.0"
     private const val EPISODES = 40
+
+    /** Längere Shownotes werden gekürzt, damit wenige Feeds nicht den Speicher füllen. */
+    private const val NOTES = 20_000
     private val REDIRECTS = setOf(301, 302, 303, 307, 308)
     private const val FRESH = 15 * 60_000L
 
     private class Copy(val time: Long, val feed: Pair<Show, List<Episode>>)
 
-    private val feeds = LruCache<String, Copy>(40)
+    private val feeds = LruCache<String, Copy>(60)
 
     /** Ob es zu diesem Sender Sendungsdaten oder Podcasts gibt. */
     fun available(station: Station) = scheduled(station) || hasShows(station)
@@ -187,9 +190,18 @@ object Programme {
                     media.text("podcastHdUrl").ifEmpty { media.text("podcastSdUrl") }, urn,
                     // Das Bild der Sendung ist quadratisch, die der Folgen sind Breitbilder.
                     show.image.ifEmpty { small(e.text("imageUrl")) },
+                    listOf(e.text("lead"), e.text("description")).filter { it.isNotEmpty() }.distinct().joinToString("\n\n"),
                 )
             }
         }
+    }
+
+    /** Shownotes einer laufenden Folge, leer wenn es keine gibt; gefragt wird nur, wenn sie nicht schon geladen sind. */
+    suspend fun notes(url: String, title: String, show: String, ask: Boolean): String {
+        fun List<Episode>.match() = (firstOrNull { it.url == url } ?: firstOrNull { it.title == title })?.notes
+        feeds.snapshot().values.firstNotNullOfOrNull { c -> c.feed.second.match()?.takeIf { it.isNotEmpty() } }?.let { return it }
+        if (!ask || show.isEmpty()) return ""
+        return episodes(Show(show, "", "", ""))?.match().orEmpty()
     }
 
     /** Adresse der Tondatei; manche SRG-Folgen nennen sie erst auf Nachfrage. */
@@ -241,6 +253,10 @@ object Programme {
                     name == "image" -> inImage = true
                     current != null && name == "enclosure" -> parser.getAttributeValue(null, "url")?.let { current["url"] = it }
                     current != null && name in setOf("title", "pubDate", "itunes:duration", "guid") -> current[name] = content()
+                    // Von mehreren Beschreibungen zählt die ausführlichste.
+                    current != null && name in setOf("description", "content:encoded", "itunes:summary") -> content().let {
+                        if (it.length > current["notes"].orEmpty().length) current["notes"] = it.take(NOTES)
+                    }
                     current != null -> Unit
                     name == "url" && inImage -> image = image.ifEmpty { content() }
                     inImage -> Unit
@@ -255,7 +271,7 @@ object Programme {
                         episodes += Episode(
                             current["guid"].orEmpty().ifEmpty { address }, current["title"].orEmpty(), title,
                             parseTime(current["pubDate"].orEmpty()), parseDuration(current["itunes:duration"].orEmpty()),
-                            address, "", current["image"] ?: image,
+                            address, "", current["image"] ?: image, current["notes"].orEmpty(),
                         )
                     }
                     item = null

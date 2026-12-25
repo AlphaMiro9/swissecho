@@ -183,6 +183,14 @@ class DataTest {
         assertEquals(90_000, episodes[1].duration)
     }
 
+    @Test
+    fun feedKeepsTheLongestNotes() {
+        val item = "<item><title>A</title><description>Kurz</description><content:encoded><![CDATA[<p>Die ganze Geschichte</p>]]></content:encoded><itunes:summary>Mittel lang</itunes:summary><enclosure url=\"https://e.org/1.mp3\"/></item>"
+        val (show, episodes) = Programme.parseFeed("https://e.org/f", "<rss><channel><title>S</title><description>Podcast</description>$item</channel></rss>".byteInputStream())
+        assertEquals("Podcast", show.lead)
+        assertEquals("<p>Die ganze Geschichte</p>", episodes.single().notes)
+    }
+
     /** Bis Version 0.3 lagen Favoriten als ungeordnete Menge vor. */
     @Test
     fun oldFavoritesAreKept() {

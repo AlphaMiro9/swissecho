@@ -1,5 +1,6 @@
 package ch.swissecho
 
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onRoot
@@ -137,6 +138,27 @@ class FlowTest {
         rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(!context.settings.dialFolded)
         rule.runOnUiThread { vm.expanded = false }
+    }
+
+    /** Abos füllen den Posteingang; Shownotes öffnen sich, und Weggeräumtes bleibt weg. */
+    @Test
+    fun inboxCollectsNewEpisodesWithNotes() = FakeFeeds().use { feeds ->
+        val r = context.repository
+        val before = r.podcasts
+        rule.runOnUiThread { before.forEach(r::toggleFollow); feeds.shows.forEach(r::toggleFollow) }
+        rule.onNodeWithContentDescription(text(R.string.podcasts_tab)).performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText(context.getString(R.string.inbox_new, 4)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(text(R.string.inbox)).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Folge 0-1", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // Älter als 30 Tage gehört nicht in den Posteingang.
+        rule.onNodeWithText("Folge 0-60", substring = true).assertDoesNotExist()
+        rule.onAllNodesWithText("Heute reden wir", substring = true).onFirst().performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("zur Hütte", substring = true).fetchSemanticsNodes().size > 4 }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.runOnUiThread { r.clearAway("https://example.org/0-1.mp3") }
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Folge 0-1", substring = true).fetchSemanticsNodes().isEmpty() }
+        rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow); before.reversed().forEach(r::toggleFollow) }
     }
 
     @Test

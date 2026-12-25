@@ -196,6 +196,16 @@ class Repository(private val context: Context, private val settings: Settings, p
         prefs.edit().putString("seen", seen.joinToString("\n")).apply()
     }
 
+    /** Aus dem Posteingang weggeräumte Folgen. */
+    var cleared by mutableStateOf(prefs.getString("cleared", "").orEmpty().split('\n').filter { it.isNotEmpty() }.toSet())
+        private set
+
+    fun clearAway(key: String) {
+        cleared = (cleared + key).toList().takeLast(SEEN).toSet()
+        prefs.edit().putString("cleared", cleared.joinToString("\n")).apply()
+        markSeen(key)
+    }
+
     /** Nimmt eine Folge aus "Weiterhören" und vergisst die Stelle. */
     fun forgetStarted(url: String) {
         started = started.filter { it.url != url }

@@ -114,6 +114,17 @@ object Podcasts {
         }
     }
 
+    /**
+     * Folgen der letzten 30 Tage aus allen abonnierten Podcasts, neuste zuerst; null, wenn keiner erreichbar ist.
+     * Acht je Podcast, wie bei [news]: So wird jeder Feed nur einmal geholt und nur sein Anfang gelesen.
+     */
+    suspend fun inbox(shows: List<Show>): List<Pair<Show, Episode>>? = coroutineScope {
+        val since = System.currentTimeMillis() - 30 * 86_400_000L
+        val found = shows.map { show -> async { Programme.episodes(show, 8)?.map { show to it } } }.awaitAll()
+        if (found.all { it == null }) null
+        else found.filterNotNull().flatten().filter { it.second.time > since }.distinctBy { it.second.key }.sortedByDescending { it.second.time }
+    }
+
     /** Die Rangliste oder null, wenn weder Netz noch frühere Kopie da ist. */
     suspend fun chart(context: Context, topic: Topic): List<Show>? {
         val copy = copy(context, topic)

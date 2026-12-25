@@ -8,7 +8,7 @@ SwissEcho hat kein Benutzerkonto, keine Werbung, keine Statistik und kein Tracki
 
 ## Was auf deinem Gerät bleibt
 
-Favoriten, Gruppen, eigene Sender, gehörte und gemerkte Titel, gemerkte Podcasts, angefangene Folgen, heruntergeladene Folgen, Einstellungen und Wecker. Je nach Android-Einstellung sichert Google diese Angaben in deinem eigenen Google-Konto. Aufnahmen liegen im Ordner `Music/SwissEcho`. Heruntergeladene Folgen sind von Sicherungen ausgenommen.
+Favoriten, Gruppen, eigene Sender, gehörte und gemerkte Titel, abonnierte Podcasts, angefangene und weggeräumte Folgen, heruntergeladene Folgen, Einstellungen und Wecker. Je nach Android-Einstellung sichert Google diese Angaben in deinem eigenen Google-Konto. Aufnahmen liegen im Ordner `Music/SwissEcho`. Heruntergeladene Folgen sind von Sicherungen ausgenommen.
 
 **Persönliche Vorschläge:** SwissEcho zählt auf dem Gerät, wie viele Minuten du einen Sender oder Podcast hörst, getrennt nach Werktag und Wochenende sowie Morgen, Tag, Abend und Nacht, und welche Sender du rasch wegschaltest. Genaue Zeitpunkte, Suchbegriffe und Standort gehören nicht dazu. Ältere Angaben verblassen: Nach 30 Tagen zählen sie noch halb. Diese Angaben verlassen das Gerät nie und sind auch von Sicherungen ausgenommen. In den Einstellungen unter «Persönliche Vorschläge» kannst du sie ansehen, löschen und das Lernen ausschalten.
 
@@ -25,7 +25,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Laufende Sendung, Titel und Folgen der SRG | il.srgssr.ch |
 | Laufende Sendung bei laut.fm | api.laut.fm |
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext) | Apple (itunes.apple.com, mzstatic.com) |
-| Podcast-Folgen; bei gemerkten Podcasts fragt die App beim Öffnen nach neuen Folgen | Server des jeweiligen Podcasts |
+| Podcast-Folgen; bei abonnierten Podcasts fragt die App beim Öffnen nach neuen Folgen | Server des jeweiligen Podcasts |
 | Neue Senderliste, höchstens einmal täglich; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
 | Chromecast, falls du es benutzt | Google |
 

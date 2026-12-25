@@ -185,6 +185,17 @@
     <string name="podcasts_mine">Tes podcasts</string>
     <string name="podcasts_latest">Dernier épisode</string>
     <string name="podcasts_none">Aucun podcast trouvé</string>
+    <string name="subscribe">S\'abonner</string>
+    <string name="subscribed">Abonné</string>
+    <string name="unsubscribe">Se désabonner</string>
+    <string name="inbox">Boîte de réception</string>
+    <string name="inbox_new">%1$d nouveaux</string>
+    <string name="inbox_empty">Rien de nouveau. Les nouveaux épisodes de tes abonnements apparaissent ici.</string>
+    <string name="inbox_heard">Déjà écoutés</string>
+    <string name="inbox_all_heard">Tout marquer écouté</string>
+    <string name="new_episode">Nouveau</string>
+    <string name="clear_away">Ranger</string>
+    <string name="shownotes">Notes de l\'épisode</string>
     <string name="show_all">Tout afficher</string>
     <string name="topic_top">Les plus écoutés</string>
     <string name="topic_news">Actualités</string>

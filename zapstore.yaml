@@ -1,0 +1,24 @@
+# Eintrag im Zapstore. Einrichten und veröffentlichen: tools/zapstore.sh
+repository: https://github.com/AlphaMiro9/swissecho
+release_source: https://github.com/AlphaMiro9/swissecho
+match: '^SwissEcho-.*\.apk$'
+name: SwissEcho
+summary: Alle Schweizer Radios und Podcasts in einer App
+description: |
+  Über 500 Schweizer Radios und Webradios, dazu Podcasts. Ohne Konto, ohne Werbung, ohne Tracking.
+
+  - Sender auf der Karte, nach Genre oder nach Beliebtheit
+  - Laufendes Programm bis zu 30 Minuten zurückspulen und aufnehmen
+  - Podcasts abonnieren mit Posteingang, Shownotes und Download
+  - Schlaftimer, Wecker, Widget, Chromecast und Android Auto
+  - Vorschläge, die nur auf deinem Gerät entstehen
+
+  Auf Deutsch, Französisch, Italienisch, Rätoromanisch und Englisch.
+tags: [radio, podcast, switzerland, schweiz, music, news, privacy]
+icon: design/app-icon-512.png
+images:
+  - design/store/1-sender.png
+  - design/store/2-player.png
+  - design/store/3-podcasts.png
+  - design/store/4-karte.png
+metadata_sources: []

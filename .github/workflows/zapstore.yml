@@ -1,0 +1,30 @@
+name: Zapstore
+
+# Bringt jede neue Version in den Zapstore. Der Schlüssel dafür darf nur Versionen veröffentlichen, nicht ändern, wem die
+# App gehört. Schlägt es fehl, bleibt die Version auf GitHub davon unberührt. Einrichten: README.md
+on:
+  workflow_run:
+    workflows: [Veröffentlichung]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: zapstore
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Publish
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: tools/zapstore-publish.sh

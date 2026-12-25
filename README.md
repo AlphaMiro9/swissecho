@@ -114,3 +114,7 @@ Die App prüft beim Start höchstens einmal täglich und übernimmt nur gültig 
 ## Hinweis
 
 SwissEcho ist ein unabhängiges Projekt und mit keinem Sender verbunden. Streams, Namen und Logos gehören den jeweiligen Sendern. Wer seinen Sender ändern oder entfernen lassen möchte, meldet sich über die [Issues](https://github.com/AlphaMiro9/swissecho/issues).
+
+## Zapstore
+
+Der Eintrag steht in `zapstore.yaml`. Einmal einrichten, nur durch den Entwickler selbst: `node tools/zapstore-key.mjs` starten, dann `tools/zapstore.sh`. Bei der Frage nach künftigen Versionen «Set up CI/CD publishing (advanced)» wählen und den gezeigten `npub` einfügen. Danach bringt GitHub jede neue Version selbst dorthin. `tools/zapstore.sh check` zeigt den Stand. Der Nachweis gilt zwei Jahre.

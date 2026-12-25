@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Der Ort für «In deiner Nähe» verlässt das Gerät nie, auch nicht mit einer Sicherung. Geladene Folgen sprengten sie. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="place.xml" />
+    <exclude domain="sharedpref" path="downloads.xml" />
+    <exclude domain="external" path="Podcasts" />
+</full-backup-content>

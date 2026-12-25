@@ -1,0 +1,85 @@
+package ch.swissecho
+
+import android.content.Context
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import ch.swissecho.playback.CLIP
+import ch.swissecho.ui.Onboarding
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import uniffi.swissecho.Kind
+
+@RunWith(RobolectricTestRunner::class)
+class SuggestionsTest {
+    init {
+        ch.swissecho.visuals.motion = false
+    }
+
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+    private val context: Context get() = rule.activity
+
+    @Test
+    fun widgetOffersTheHabitAndShowsEpisodes() {
+        val r = context.repository
+        fun name(clip: String? = null) = RadioWidget.views(context, r.fitting(), false, clip).apply(context, null)
+            .findViewById<TextView>(R.id.widget_name).text.toString()
+        val (last, habit) = r.all
+        r.lastStation = last
+        assertEquals(last.name, name())
+        context.learning.heard(Kind.STATION, habit.id, "", 90f)
+        assertEquals(habit.name, name())
+        assertEquals("Eine Folge", name("Eine Folge"))
+        context.learning.switch(false)
+        assertEquals(last.name, name())
+        context.learning.switch(true)
+    }
+
+    @Test
+    fun changingTheLanguageInSetupLeavesNoHiddenFavorites() {
+        val r = context.repository
+        r.favorites.toList().forEach(r::toggleFavorite)
+        rule.setContent { Onboarding(r, context.settings) }
+        fun choose(name: String) = rule.onNodeWithText(name).performScrollTo().performClick()
+        choose("Deutsch")
+        rule.waitForIdle()
+        val german = r.favorites.toList()
+        assertEquals(2, german.size)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        choose("Italiano")
+        rule.waitForIdle()
+        val offered = r.starters().map { it.id }
+        assertEquals(2, r.favorites.size)
+        assertTrue(r.favorites.all { it in offered })
+    }
+
+    @Test
+    fun forgottenEpisodesTakeTheirPositionAlong() {
+        val r = context.repository
+        val url = "https://a/alt.mp3"
+        r.rememberStarted(Started(url, "Alt", "S", "", 1_000_000))
+        r.rememberPosition(CLIP + url, 400_000, 1_000_000)
+        assertEquals(400_000, r.position(CLIP + url))
+        repeat(20) { r.rememberStarted(Started("https://a/$it.mp3", "$it", "S", "", 1000)) }
+        assertEquals(0, r.position(CLIP + url))
+        assertTrue(url in r.seen)
+    }
+
+    @Test
+    fun lastPlayedIsEitherEpisodeOrStation() {
+        val r = context.repository
+        r.lastClip = "https://a/1.mp3"
+        assertEquals("https://a/1.mp3", r.lastClip)
+        r.lastStation = r.all.first()
+        assertEquals(null, r.lastClip)
+    }
+}

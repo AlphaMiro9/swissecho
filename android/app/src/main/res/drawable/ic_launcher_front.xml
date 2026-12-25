@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Der Berg und sein Echo: drei Schichten derselben Form. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path android:pathData="M-174,1120 L472,312 Q512,258 552,312 L1198,1120Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="440" android:startY="262" android:endX="600" android:endY="853" android:startColor="#FB3A35" android:endColor="#D3112F" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M-86,1120 L472,422 Q512,368 552,422 L1110,1120Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="440" android:startY="372" android:endX="600" android:endY="853" android:startColor="#FF9A56" android:endColor="#FB5038" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M2,1120 L472,532 Q512,478 552,532 L1022,1120Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="440" android:startY="482" android:endX="600" android:endY="853" android:startColor="#FFFFFF" android:endColor="#FFDCCF" />
+        </aapt:attr>
+    </path>
+</vector>

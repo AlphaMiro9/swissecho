@@ -1,0 +1,1706 @@
+# Handkorrekturen. Diese Datei hat immer Vorrang vor den Quelldaten.
+#
+# [[block]]  entfernt Sender, deren Name oder Adresse den Text enthält.
+# [[fix]]    ändert Angaben, [[site]] füllt Lücken je Website, [[add]] ergänzt Sender.
+[[fix]]
+match = "Couleur3"
+exact = true
+name = "RTS Couleur 3"
+
+[[fix]]
+match = "RSR Couleur 3"
+exact = true
+name = "RTS Couleur 3"
+
+[[fix]]
+match = "RTS Première"
+exact = true
+name = "RTS La Première"
+
+[[fix]]
+match = "SRF4"
+exact = true
+name = "Radio SRF 4 News"
+
+[[fix]]
+match = "Pop"
+exact = true
+name = "Radio Swiss Pop"
+
+# SRG: Ort ist der Studiostandort
+[[fix]]
+match = "SRF "
+region = "De"
+canton = "ZH"
+
+[[fix]]
+match = "SRF1"
+region = "De"
+canton = "ZH"
+
+[[fix]]
+match = "SRF 2"
+canton = "BS"
+
+[[fix]]
+match = "SRF 4"
+canton = "BE"
+
+# Regionalausgaben von SRF 1
+[[fix]]
+match = "Radio SRF 1 Zentralschweiz"
+exact = true
+canton = "LU"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Ostschweiz"
+exact = true
+canton = "SG"
+
+[[fix]]
+match = "Radio SRF 1 Aargau Solothurn"
+exact = true
+canton = "AG"
+
+[[fix]]
+match = "Radio SRF 1 Bern Freiburg Wallis"
+exact = true
+canton = "BE"
+
+[[fix]]
+match = "Radio SRF 1 Ostschweiz"
+exact = true
+canton = "SG"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Bern, Freiburg, Wallis"
+exact = true
+canton = "BE"
+
+[[fix]]
+match = "Radio SRF 1 Bern Freibourg Wallis"
+exact = true
+canton = "BE"
+
+[[fix]]
+match = "Radio SRF 1 Basel Baselland"
+exact = true
+canton = "BS"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Graubünden"
+exact = true
+canton = "GR"
+
+[[fix]]
+match = "Radio SRF 1 Graubünden"
+exact = true
+canton = "GR"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Aargau, Solothurn"
+exact = true
+canton = "AG"
+
+[[fix]]
+match = "SRF1 Regionaljournal Basel Baselland"
+exact = true
+canton = "BS"
+
+[[fix]]
+match = "RTS "
+region = "Fr"
+canton = "VD"
+
+[[fix]]
+match = "RSI "
+region = "It"
+canton = "TI"
+
+[[fix]]
+match = "RTR"
+region = "Rm"
+canton = "GR"
+
+# Swiss Satellite Radio sendet für das ganze Land: kein Kanton
+[[fix]]
+match = "Radio Swiss Pop"
+region = "Other"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Jazz"
+region = "Other"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Classic"
+region = "De"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Classic French"
+region = "Fr"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Classic FR"
+region = "Fr"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Classic IT"
+region = "It"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Classic Italian"
+region = "It"
+canton = ""
+
+[[fix]]
+match = "RADIO SWISS CLASSICA ITALIA"
+region = "It"
+canton = ""
+
+[[fix]]
+match = "Radio Suisse Jazz"
+region = "Fr"
+canton = ""
+
+[[fix]]
+match = "Radio Suisse Classique"
+region = "Fr"
+canton = ""
+
+
+# Mehrfach geführte Sender unter einem Namen, damit sie zusammenfallen.
+[[fix]]
+match = "RTR"
+exact = true
+name = "RTR Radio Rumantsch"
+
+[[fix]]
+match = "Radio Rumantsch"
+exact = true
+name = "RTR Radio Rumantsch"
+
+[[fix]]
+match = "Radio3i"
+exact = true
+name = "Radio 3i"
+
+[[fix]]
+match = "RFT Pop"
+exact = true
+name = "Radio Ticino Pop"
+
+[[fix]]
+match = "Radio Freiburg"
+exact = true
+name = "RadioFr. Fribourg"
+
+[[fix]]
+match = "Radio Fribourg"
+exact = true
+name = "RadioFr. Fribourg"
+
+[[fix]]
+match = "Rouge"
+exact = true
+name = "Rouge FM"
+
+[[fix]]
+match = "Rhone FM"
+exact = true
+name = "Rhône FM"
+
+[[fix]]
+match = "Radio LAC"
+exact = true
+name = "Radio Lac"
+
+[[fix]]
+match = "Radio Chablais - FM 92.6"
+exact = true
+name = "Radio Chablais"
+
+[[fix]]
+match = "Radio Jura bernois"
+exact = true
+name = "RJB"
+
+[[fix]]
+match = "Vintageradio.ch"
+exact = true
+name = "Vintage Radio"
+
+[[fix]]
+match = "FLASHBACK FM"
+exact = true
+name = "Flashback FM"
+
+[[fix]]
+match = "VIRGIN RADIO SWITZERLAND"
+exact = true
+name = "Virgin Radio Switzerland"
+
+[[fix]]
+match = "VirginRadio"
+exact = true
+name = "Virgin Radio Switzerland"
+
+[[fix]]
+match = "Radio Melody Schweiz"
+exact = true
+name = "Radio Melody"
+
+[[fix]]
+match = "Radio Top (Ostschweiz)"
+exact = true
+name = "Radio Top"
+
+[[fix]]
+match = "Sunshine Radio (Switzerland)"
+exact = true
+name = "Radio Sunshine"
+
+[[fix]]
+match = "RADIO BERN1"
+exact = true
+name = "Radio BERN1"
+
+[[fix]]
+match = "Canal3 deutsch"
+exact = true
+name = "Canal 3 (Deutsch)"
+
+[[fix]]
+match = "Radio Canal 3"
+exact = true
+name = "Canal 3 (Français)"
+
+[[fix]]
+match = "Energy Zürich"
+exact = true
+name = "Energy Zürich (NRJ)"
+
+[[fix]]
+match = "Radio 1 - FM 93.6"
+exact = true
+name = "Radio 1"
+
+[[fix]]
+match = "Radio 1 Zürich"
+exact = true
+name = "Radio 1"
+
+[[fix]]
+match = "Radio Swiss Classic DE"
+exact = true
+name = "Radio Swiss Classic"
+
+[[fix]]
+match = "Radio Swiss Classic V2"
+exact = true
+name = "Radio Swiss Classic"
+
+[[fix]]
+match = "Radio Swiss Classic FR"
+exact = true
+name = "Radio Suisse Classique"
+
+[[fix]]
+match = "Radio Swiss Classic French"
+exact = true
+name = "Radio Suisse Classique"
+
+[[fix]]
+match = "Radio Swiss Classic IT"
+exact = true
+name = "Radio Svizzera Classica"
+
+[[fix]]
+match = "Radio Swiss Classic Italian"
+exact = true
+name = "Radio Svizzera Classica"
+
+[[fix]]
+match = "RADIO SWISS CLASSICA ITALIA"
+exact = true
+name = "Radio Svizzera Classica"
+
+[[fix]]
+match = "SWISSCLASSICA ITALIA"
+exact = true
+name = "Radio Svizzera Classica"
+
+[[fix]]
+match = "Swiss Jazz HQ"
+exact = true
+name = "Radio Swiss Jazz"
+
+[[fix]]
+match = "Swiss Jazz Room"
+exact = true
+name = "Radio Swiss Jazz"
+
+[[fix]]
+match = "RSR La Premiere"
+exact = true
+name = "RTS La Première"
+
+[[fix]]
+match = "Radio Television Suisse 1"
+exact = true
+name = "RTS La Première"
+
+[[fix]]
+match = "RSR Espace 2"
+exact = true
+name = "RTS Espace 2"
+
+[[fix]]
+match = "RSR Option Musique"
+exact = true
+name = "RTS Option Musique"
+
+[[fix]]
+match = "Option Musique"
+exact = true
+name = "RTS Option Musique"
+
+[[fix]]
+match = "Rete Uno"
+exact = true
+name = "RSI Rete Uno"
+
+[[fix]]
+match = "Rete Due"
+exact = true
+name = "RSI Rete Due"
+
+[[fix]]
+match = "Rete Tre"
+exact = true
+name = "RSI Rete Tre"
+
+[[fix]]
+match = "Radio SRF Virus - Indie Rock"
+exact = true
+name = "SRF Virus"
+
+[[fix]]
+match = "lounge-radio.com"
+exact = true
+name = "Lounge Radio"
+
+[[fix]]
+match = "LOUNGE-RADIO.COM - swiss made"
+exact = true
+name = "Lounge Radio"
+
+[[fix]]
+match = "True House - The Chill"
+exact = true
+name = "True House Chill"
+
+[[fix]]
+match = "Radio X Basel (OGG Stream)"
+exact = true
+name = "Radio X Basel"
+
+[[fix]]
+match = "radiox.ch"
+exact = true
+name = "Radio X Basel"
+
+[[fix]]
+match = 'WRS "Swiss Radio in English"'
+exact = true
+name = "World Radio Switzerland"
+
+[[fix]]
+match = "WRS"
+exact = true
+name = "World Radio Switzerland"
+
+[[fix]]
+match = "Kontrafunk (Mobil)"
+exact = true
+name = "Kontrafunk"
+
+[[fix]]
+match = "Country Radio Switzerland (CRS)"
+exact = true
+name = "Country Radio Switzerland"
+
+[[fix]]
+match = "RaBe Radio Bern Switzerland"
+exact = true
+name = "Radio Bern RaBe"
+
+[[fix]]
+match = "Radio Bern RaBe (HD Stream)"
+exact = true
+name = "Radio Bern RaBe"
+
+[[fix]]
+match = "electroradio.fm"
+exact = true
+name = "Electro Radio"
+
+[[fix]]
+match = "20minuten.radio DAB+ (GOAT Radio)"
+exact = true
+name = "GOAT Radio"
+
+[[fix]]
+match = "toxic.fm"
+exact = true
+name = "Toxic FM"
+
+[[fix]]
+match = "Toxic FM 107.1"
+exact = true
+name = "Toxic FM"
+
+[[fix]]
+match = "IP music SLOW - aacPlus@96 Kb/s"
+exact = true
+name = "IP Music Slow"
+
+[[fix]]
+match = "openbroadcast.ch"
+exact = true
+name = "Open Broadcast"
+
+[[fix]]
+match = "RADIO MARIA SWITZERLAND"
+exact = true
+name = "Radio Maria"
+
+[[fix]]
+match = "Radio Lora - FM 97.5"
+exact = true
+name = "Radio LoRa"
+
+[[fix]]
+match = "Radio Stadtfilter (DAB+)"
+exact = true
+name = "Radio Stadtfilter"
+
+[[fix]]
+match = "Radio Stadtfilter Winterthur"
+exact = true
+name = "Radio Stadtfilter"
+
+[[fix]]
+match = "80s Forever - We Keep The 80s Alive"
+exact = true
+name = "80s Forever"
+
+[[fix]]
+match = "80s Forever Radio - We Keep The 80s Alive"
+exact = true
+name = "80s Forever"
+
+[[fix]]
+match = "80s Forever Radio - We Keep The 80s Alive (2. Stream)"
+exact = true
+name = "80s Forever"
+
+[[fix]]
+match = "Radio Maxxima"
+exact = true
+name = "MaXXima"
+
+[[fix]]
+match = "Radio Barix AAC"
+exact = true
+name = "Barix Radio"
+
+[[fix]]
+match = "ip music"
+exact = true
+name = "IP Music"
+
+[[fix]]
+match = "IP music - FM 94.6"
+exact = true
+name = "IP Music"
+
+[[fix]]
+match = "publicdomainproject classic"
+exact = true
+name = "Public Domain Classical"
+
+[[fix]]
+match = "publicdomainproject swing jazz"
+exact = true
+name = "Public Domain Swing Jazz"
+
+[[fix]]
+match = "my105 X-MAS Radio"
+exact = true
+name = "my105 X-MAS"
+
+[[fix]]
+match = "Radio Gaia"
+exact = true
+name = "1.FM - Radio Gaia"
+
+[[fix]]
+match = "1.fm Movie Soundtrack Hits"
+exact = true
+name = "1.FM - Movie Soundtrack"
+
+[[fix]]
+match = "Radio grenzenlos,Radio grenzenlos [SPCast]"
+exact = true
+name = "Radio grenzenlos"
+
+[[fix]]
+match = "M24 FM - FM 94.6"
+exact = true
+name = "M24 FM"
+
+[[fix]]
+match = "Radio Cité - FM 92.2"
+exact = true
+name = "Radio Cité"
+
+[[fix]]
+match = "UZIC.CH :: TECHNO - MINIMAL :: best of electronic with techno minimal electro house and progressive"
+exact = true
+name = "UZIC"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Ostschweiz"
+exact = true
+name = "Radio SRF 1 Ostschweiz"
+canton = "SG"
+
+[[fix]]
+match = "Radio SRF 1 Ostschweiz"
+exact = true
+name = "Radio SRF 1 Ostschweiz"
+canton = "SG"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Zürich, Schaffhausen"
+exact = true
+name = "Radio SRF 1 Zürich Schaffhausen"
+canton = "ZH"
+
+[[fix]]
+match = "Radio SRF 1 Zürich Schaffhausen"
+exact = true
+name = "Radio SRF 1 Zürich Schaffhausen"
+canton = "ZH"
+
+[[fix]]
+match = "Radio SRF 1 Bern Freibourg Wallis"
+exact = true
+name = "Radio SRF 1 Bern Freiburg Wallis"
+canton = "BE"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Bern, Freiburg, Wallis"
+exact = true
+name = "Radio SRF 1 Bern Freiburg Wallis"
+canton = "BE"
+
+[[fix]]
+match = "SRF1 Regionaljournal Basel Baselland"
+exact = true
+name = "Radio SRF 1 Basel Baselland"
+canton = "BS"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Graubünden"
+exact = true
+name = "Radio SRF 1 Graubünden"
+canton = "GR"
+
+[[fix]]
+match = "Radio SRF 1 Regionaljournal Aargau, Solothurn"
+exact = true
+name = "Radio SRF 1 Aargau Solothurn"
+canton = "AG"
+
+[[fix]]
+match = "Radio SRF 1 Zürich Schaffhausen"
+exact = true
+canton = "ZH"
+
+[[fix]]
+match = "Radio Svizzera Classica"
+region = "It"
+canton = ""
+
+# Klangkanäle fürs ganze Netz: die Quelle nennt wechselnde Orte.
+[[fix]]
+match = "1.FM"
+canton = ""
+
+[[fix]]
+match = "Radio Swiss Pop"
+genres = ["Pop & Hits"]
+
+[[fix]]
+match = "Radio SRF 3"
+genres = ["Pop & Hits", "News & Kultur"]
+
+[[fix]]
+match = "SRF Musikwelle"
+genres = ["Volksmusik & Schlager"]
+
+[[fix]]
+match = "RTS Option Musique"
+genres = ["Pop & Hits", "Retro"]
+
+[[fix]]
+match = "RTS Couleur 3"
+genres = ["Rock", "Electronic", "Hip-Hop & Soul"]
+
+[[fix]]
+match = "RSI Rete Tre"
+genres = ["Pop & Hits", "News & Kultur"]
+
+[[fix]]
+match = "SRF Virus"
+genres = ["Hip-Hop & Soul", "Electronic"]
+
+[[fix]]
+match = "Openbroadcast.ch"
+exact = true
+name = "Open Broadcast"
+
+[[fix]]
+match = "Radio Maria Switzerland"
+exact = true
+name = "Radio Maria"
+
+[[fix]]
+match = "Radio Suisse Jazz"
+exact = true
+name = "Radio Swiss Jazz"
+
+# Ort und Art nach Website, nur wo die Quelle nichts nennt.
+[[site]]
+match = ["radio24.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["my105.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Electronic"]
+
+[[site]]
+match = ["radiocentral.ch"]
+region = "De"
+canton = "SZ"
+genres = ["Volksmusik & Schlager"]
+
+[[site]]
+match = ["srf.ch", "srg-ssr.ch"]
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["onefm.ch"]
+region = "Fr"
+canton = "GE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["rougefm.com", "rouge.ch", "rougefm."]
+region = "Fr"
+canton = "VD"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radio1.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Rock", "Retro"]
+
+[[site]]
+match = ["radiofr.ch"]
+region = "Fr"
+canton = "FR"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["globalsport.ch", "globalfm.ice"]
+region = "Fr"
+canton = "GE"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["radiobern1.ch"]
+region = "De"
+canton = "BE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["worldradio.ch"]
+canton = "GE"
+genres = ["News & Kultur", "Pop & Hits"]
+
+[[site]]
+match = ["radiox.ch"]
+region = "De"
+canton = "BS"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["radiomelody.ch"]
+region = "De"
+canton = "SG"
+genres = ["Volksmusik & Schlager"]
+
+[[site]]
+match = ["virginradio.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Rock"]
+
+[[site]]
+match = ["toponline.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radio-r.ch"]
+region = "Fr"
+genres = ["Glaube"]
+
+[[site]]
+match = ["radiotell.ch"]
+region = "De"
+genres = ["Volksmusik & Schlager"]
+
+[[site]]
+match = ["lora.ch"]
+region = "De"
+canton = "ZH"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["toxic.fm"]
+region = "De"
+canton = "SG"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["stadtfilter.ch"]
+region = "De"
+canton = "ZH"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["radioticino.com"]
+region = "It"
+canton = "TI"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["rjb.ch"]
+region = "Fr"
+canton = "BE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiopilatus.ch"]
+region = "De"
+canton = "LU"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["argovia.ch"]
+region = "De"
+canton = "AG"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["vintageradio.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Retro"]
+
+[[site]]
+match = ["radiofm1.ch"]
+region = "De"
+canton = "SG"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["flashbackfm.ch"]
+region = "De"
+genres = ["Retro"]
+
+[[site]]
+match = ["basilisk.ch"]
+region = "De"
+canton = "BS"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiobeo.ch"]
+region = "De"
+canton = "BE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiolac.ch"]
+region = "Fr"
+canton = "GE"
+genres = ["Pop & Hits", "News & Kultur"]
+
+[[site]]
+match = ["lfm.ch"]
+region = "Fr"
+canton = "VD"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radio32.ch"]
+region = "De"
+canton = "SO"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["sunshine.ch"]
+region = "De"
+canton = "ZG"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["eviva.ch"]
+region = "De"
+genres = ["Volksmusik & Schlager"]
+
+[[site]]
+match = ["gds.fm"]
+region = "De"
+canton = "ZH"
+genres = ["Electronic"]
+
+[[site]]
+match = ["topcc.ch"]
+region = "De"
+canton = "SG"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["rtn.ch"]
+region = "Fr"
+canton = "NE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiomunot.ch"]
+region = "De"
+canton = "SH"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["rfj.ch"]
+region = "Fr"
+canton = "JU"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["3fach.ch"]
+region = "De"
+canton = "LU"
+genres = ["Rock", "Electronic"]
+
+[[site]]
+match = ["radiovostok.ch"]
+region = "Fr"
+canton = "GE"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["rhonefm.ch"]
+region = "Fr"
+canton = "VS"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["energy.ch"]
+region = "De"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiogloria.ch"]
+region = "De"
+genres = ["Glaube"]
+
+[[site]]
+match = ["adonia.ch"]
+region = "De"
+canton = "AG"
+genres = ["Glaube"]
+
+[[site]]
+match = ["radiochablais.ch"]
+region = "Fr"
+canton = "VS"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiocite.ch"]
+region = "Fr"
+canton = "GE"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["maxxima.ch", "maxxima.org"]
+genres = ["Electronic"]
+
+[[site]]
+match = ["radio3i.ch"]
+region = "It"
+canton = "TI"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["rsi.ch"]
+region = "It"
+canton = "TI"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["radionv.ch"]
+region = "Fr"
+canton = "VD"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["kanalk.ch"]
+region = "De"
+canton = "AG"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["lifechannel.ch"]
+region = "De"
+canton = "ZH"
+genres = ["Glaube"]
+
+[[site]]
+match = ["radiogrischa.ch", "rso.ch"]
+region = "De"
+canton = "GR"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radio-luzern.ch"]
+region = "De"
+canton = "LU"
+
+[[site]]
+match = ["radio-sh.ch"]
+region = "De"
+canton = "SH"
+
+[[site]]
+match = ["radio-zuerileu.ch"]
+region = "De"
+canton = "ZH"
+
+[[site]]
+match = ["thurgauer-rundfunk.ch"]
+region = "De"
+canton = "TG"
+
+[[site]]
+match = ["Spitalradio LuZ"]
+region = "De"
+canton = "LU"
+
+[[site]]
+match = ["radioa1.ch"]
+region = "De"
+canton = "AG"
+
+[[site]]
+match = ["frequencebanane.ch"]
+region = "Fr"
+canton = "VD"
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["radiomaria.ch"]
+region = "De"
+genres = ["Glaube"]
+
+[[site]]
+match = ["verticalradio.ch"]
+region = "Fr"
+canton = "VS"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["altiradio.com", "espoir-radio.com", "electronslibres.ch", "suisse-podcast.ch", "arcmusique.ch", "rfb.ch", "spoonradio.com"]
+region = "Fr"
+
+[[site]]
+match = ["vibration108.ch"]
+region = "Fr"
+canton = "VS"
+genres = ["Electronic"]
+
+[[site]]
+match = ["jazzascona.ch"]
+region = "It"
+canton = "TI"
+genres = ["Jazz & Blues"]
+
+[[site]]
+match = ["genevalatina.ch"]
+region = "Fr"
+canton = "GE"
+genres = ["Latin & World"]
+
+[[site]]
+match = ["Radio Bärner Schlagerwelt"]
+region = "De"
+canton = "BE"
+genres = ["Volksmusik & Schlager"]
+
+[[site]]
+match = ["Radio BaselEins"]
+region = "De"
+canton = "BS"
+
+[[site]]
+match = ["20min.ch", "20min.dmd2"]
+region = "De"
+canton = "ZH"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["bibelradio.ch"]
+region = "De"
+genres = ["Glaube"]
+
+[[site]]
+match = ["powerup.ch", "swisscountryradio.ch", "swissbikerweek.ch", "radioenzian.ch", "radiogugelhopf.ch", "piratenradio.ch", "rockitradio", "wildmountain.ch", "waltswelt.ch", "diisradio.ch", "schlagerpark.com", "radio-drachenblut.ch", "sunradio.ch", "sunriseradio.ch", "radio.chaetschgi.ch", "countryradio.ch"]
+region = "De"
+
+[[site]]
+match = ["ipmusic", "live7.avf.ch", "live9.avf.ch"]
+region = "Fr"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["neo1.ch", "canal3.ch"]
+canton = "BE"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["tvm3.tv"]
+region = "Fr"
+canton = "VD"
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["gvfm.ch"]
+region = "Fr"
+canton = "VD"
+genres = ["Klassik"]
+
+[[site]]
+match = ["vintageradio.ch", "80ies.radio", "radiosouvenir.com", "radio-vintage.com"]
+genres = ["Retro"]
+
+[[site]]
+match = ["Open Classics", "GVFM 100% Chorales"]
+genres = ["Klassik"]
+
+[[site]]
+match = ["rabe.ch", "openbroadcast.ch"]
+genres = ["News & Kultur"]
+
+[[site]]
+match = ["ElektroWorship"]
+genres = ["Glaube"]
+
+[[site]]
+match = ["Playhits", "Hitradio Z", "happy-radio.ch", "radioouistiti.ch"]
+genres = ["Pop & Hits"]
+
+[[site]]
+match = ["radiovaanam.com", "Infantil Musica y Cuentos", "Traxx FM - Italia", "Traxx FM - France"]
+genres = ["Latin & World"]
+
+[[site]]
+match = ["1.FM - Destination: SPA", "Ambi Nature"]
+genres = ["Electronic"]
+
+# Websites für das Sender-Icon, wo die Quelle keine nennt.
+[[fix]]
+match = "SRF Virus"
+exact = true
+homepage = "https://www.srf.ch/radio-srf-virus"
+
+[[fix]]
+match = "Radio 1"
+exact = true
+homepage = "https://www.radio1.ch"
+
+[[fix]]
+match = "TopCC Radio"
+exact = true
+homepage = "https://www.topcc.ch"
+
+[[fix]]
+match = "20 Minuten"
+exact = true
+homepage = "https://www.20min.ch"
+
+[[fix]]
+match = "RFB Radio Fréquence Bleue"
+exact = true
+homepage = "https://www.rfb.ch"
+
+[[fix]]
+match = "Rhone FM"
+exact = true
+homepage = "https://www.rhonefm.ch"
+
+[[fix]]
+match = "Energy Zürich"
+exact = true
+homepage = "https://energy.ch"
+
+[[fix]]
+match = "Radio Chablais - FM 92.6"
+exact = true
+homepage = "https://www.radiochablais.ch"
+
+[[fix]]
+match = "Chablais Urban"
+exact = true
+homepage = "https://www.radiochablais.ch"
+
+[[fix]]
+match = "Radio Bus"
+exact = true
+homepage = "https://www.radiobus.fm"
+
+[[fix]]
+match = "Radio Cité - FM 92.2"
+exact = true
+homepage = "https://www.radiocite.ch"
+
+[[fix]]
+match = "Radio Ticino"
+exact = true
+homepage = "https://www.radioticino.com"
+
+[[fix]]
+match = "Radio Top"
+exact = true
+homepage = "https://www.toponline.ch"
+
+[[fix]]
+match = "Toxic FM 107.1"
+exact = true
+homepage = "https://www.toxic.fm"
+
+[[fix]]
+match = "Radio Lora - FM 97.5"
+exact = true
+homepage = "https://www.lora.ch"
+
+[[fix]]
+match = "Radio Stadtfilter Winterthur"
+exact = true
+homepage = "https://www.stadtfilter.ch"
+
+[[fix]]
+match = "Radio Maria"
+exact = true
+homepage = "https://www.radiomaria.ch"
+
+[[fix]]
+match = "Option Musique"
+exact = true
+homepage = "https://www.rts.ch"
+
+[[fix]]
+match = "Spoon Rock"
+exact = true
+homepage = "https://www.spoonradio.com"
+
+[[fix]]
+match = "JazzAscona Channel"
+exact = true
+homepage = "https://www.jazzascona.ch"
+
+[[fix]]
+match = "True House - The Chill"
+exact = true
+homepage = "https://www.truehouse.net"
+
+[[fix]]
+match = "my105 Dj"
+exact = true
+homepage = "https://www.my105.ch"
+
+[[fix]]
+match = "Bibelradio"
+exact = true
+homepage = "https://www.bibelradio.ch"
+
+[[fix]]
+match = "RockIT Radio"
+exact = true
+homepage = "https://www.rockitradio.ch"
+
+[[fix]]
+match = "Webradio 4313"
+exact = true
+homepage = "https://www.webradio4313.ch"
+
+[[fix]]
+match = "Thurgauer-Rundfunk"
+exact = true
+homepage = "https://www.thurgauer-rundfunk.ch"
+
+[[fix]]
+match = "Piratenradio.ch"
+exact = true
+homepage = "https://www.piratenradio.ch"
+
+[[fix]]
+match = "Radio Enzian"
+exact = true
+homepage = "https://www.radioenzian.ch"
+
+[[fix]]
+match = "1.FM"
+homepage = "https://www.1.fm"
+
+[[fix]]
+match = "1.fm"
+homepage = "https://www.1.fm"
+
+# Von Hand geprüfte Logos.
+[[fix]]
+match = "Vintageradio.ch"
+homepage = "https://vintageradio.ch"
+icon = "https://images.ctfassets.net/ydbd72j4j18y/aXgEQ8SZZ8nyDzi0hXW9H/e6c11046a577ed685c22fcd4f2e64262/vintage-radio_quadratisch_500x500px.jpg"
+
+[[fix]]
+match = "UZIC.CH :: TECHNO"
+icon = "http://new.uzic.ch/images/logo_uzic.png"
+
+[[fix]]
+match = "RTS Couleur 3"
+icon = "https://www.rts.ch/2022/09/28/16/01/8156559.image"
+
+[[fix]]
+match = "Radio Eviva"
+homepage = "https://www.eviva.ch"
+icon = "https://ch.az-cdn.ch/static/5.26.1/eviva/device-icons/192x192.png"
+
+[[fix]]
+match = "Alti Radio"
+homepage = "https://altiradio.com"
+
+[[fix]]
+match = "IP Music Slow"
+homepage = "https://www.ipmusicslow.ch"
+icon = "https://www.ipmusicslow.ch/images/ipmusicslow-icon-144px.png"
+
+[[fix]]
+match = "IP music SLOW"
+homepage = "https://www.ipmusicslow.ch"
+icon = "https://www.ipmusicslow.ch/images/ipmusicslow-icon-144px.png"
+
+[[fix]]
+match = "Adonia-KidsRadio"
+homepage = "https://www.adonia.ch"
+icon = "https://www.adonia.ch/images/adonia-logo89x186.png"
+
+[[fix]]
+match = "Country Radio Switzerland"
+homepage = "https://www.countryradio.ch"
+
+[[fix]]
+match = "Radio Maxxima"
+icon = "https://maxxima.ch/assets/img/favicon.png"
+
+[[fix]]
+match = "Audioasyl"
+icon = "https://audioasyl.net/static/pics/audioasyl_text.gif"
+
+[[fix]]
+match = "openbroadcast.ch"
+homepage = "https://openbroadcast.ch"
+icon = "https://openbroadcast.ch/static/assets/share/icon-512x512.68c3d8b0036d.png"
+
+[[fix]]
+match = "Radio Nord Vaudois"
+homepage = "https://www.radionv.ch"
+icon = "https://www.radionv.ch/wp-content/uploads/2024/06/cropped-RNV-Logo-2024-270x270.png"
+
+[[fix]]
+match = "Radio Olhos De Agua"
+homepage = "https://alpes-suicos.comunidades.net"
+
+[[fix]]
+match = "Radio Sense"
+homepage = "https://radio-sense.ch"
+icon = "https://radio-sense.ch/wp-content/uploads/2026/06/cropped-cropped-cropped-radio-sense_logo_s-2-270x270.png"
+
+[[fix]]
+match = "Swiss Biker Week"
+homepage = "https://swissbikerweek.ch"
+icon = "https://swissbikerweek.ch/img/og-radio.jpg"
+
+[[fix]]
+match = "Wildmountain Radio"
+icon = "https://www.wildmountain.ch/images/logo.png"
+
+[[fix]]
+match = "LuFM"
+homepage = "https://www.lufm.ch"
+
+[[fix]]
+match = "Radio 40"
+homepage = "https://radio-40.ch"
+icon = "https://radio-40.ch/static/img/logo.6d333441ac26.png"
+
+[[fix]]
+match = "Radionet+"
+icon = "https://radio.netplus.ch/img/apple-touch-icon.png"
+
+[[fix]]
+match = "Vibration 108.0 FM"
+homepage = "https://www.vibration108.ch"
+icon = "https://www.vibration108.ch/wp-content/uploads/2014/06/favicon.jpg"
+
+[[fix]]
+match = "Power Up Radio"
+homepage = "https://www.powerup.ch"
+icon = "https://www.powerup.ch/sites/default/files/styles/primer_og_image/public/2025-11/banner_farbe_rgb_ohneclaim_d.png.webp?itok=H30xhDPx"
+
+[[fix]]
+match = "Radio Vaanam"
+homepage = "https://radiovaanam.com"
+icon = "https://radiovaanam.com/images/logo.png"
+
+[[fix]]
+match = "RADIO DISCOUNT"
+homepage = "https://www.radio.discount"
+
+[[fix]]
+match = "Radio Canal 3"
+homepage = "https://web.canal3.ch"
+
+[[fix]]
+match = "Canal3 deutsch"
+homepage = "https://web.canal3.ch"
+
+# DAB+-Programme, die bei radio-browser.info fehlen; Streams am 24.12.2026 geprüft.
+[[add]]
+id = "swissecho-grrif"
+name = "GRRIF"
+url = "https://grrif.ice.infomaniak.ch/grrif-high.mp3"
+homepage = "https://www.grrif.ch"
+genres = ["Rock"]
+region = "Fr"
+canton = "JU"
+codec = "MP3"
+
+[[add]]
+id = "swissecho-rockit"
+name = "RockIT Radio"
+url = "https://rockitradio.ice.infomaniak.ch/rockitradio-128.mp3"
+genres = ["Rock"]
+codec = "MP3"
+
+[[add]]
+id = "swissecho-chablais-urban"
+name = "Chablais Urban"
+url = "https://chablaisurban.ice.infomaniak.ch/chablaisurban-128.mp3"
+region = "Fr"
+codec = "MP3"
+
+[[add]]
+id = "swissecho-gwendalyn"
+name = "Radio Gwendalyn"
+url = "https://stream.radiojar.com/h6eddm4h9quvv"
+region = "It"
+canton = "TI"
+codec = "MP3"
+
+# Sendungsdaten der SRG und Podcast-Feeds der Privatradios, geprüft am 25.12.2026.
+
+[[programme]]
+url = ["/srf1/", "/drs1/", "/regi_"]
+channel = "srf:69e8ac16-4327-4af4-b873-fd5cd6e895a7"
+
+[[programme]]
+url = ["/srf2/", "/drs2/"]
+channel = "srf:c8537421-c9c5-4461-9c9c-c15816458b46"
+
+[[programme]]
+url = ["/srf3/", "/drs3/"]
+channel = "srf:dd0fa1ba-4ff6-4e1a-ab74-d7e49057d96f"
+
+[[programme]]
+url = ["/srf4news/", "/drs4news/"]
+channel = "srf:ee1fb348-2b6a-4958-9aac-ec6c87e190da"
+
+[[programme]]
+url = ["/srfmw/", "/drsmw/"]
+channel = "srf:a9c5c070-8899-46c7-ac27-f04f1be902fd"
+
+[[programme]]
+url = ["/srfvirus/", "/drsvirus/"]
+channel = "srf:66815fe2-9008-4853-80a5-f9caaffdf3a9"
+
+[[programme]]
+url = ["srg-ssr.ch/m/la-1ere/", "srgssr/la-1ere/"]
+channel = "rts:a9e7621504c6959e35c3ecbe7f6bed0446cdf8da"
+
+[[programme]]
+url = ["/espace-2/"]
+channel = "rts:a83f29dee7a5d0d3f9fccdb9c92161b1afb512db"
+
+[[programme]]
+url = ["/couleur3/"]
+channel = "rts:8ceb28d9b3f1dd876d1df1780f908578cbefc3d7"
+
+[[programme]]
+url = ["/option-musique/"]
+channel = "rts:f8517e5319a515e013551eea15aa114fa5cfbc3a"
+
+[[programme]]
+url = ["/reteuno/"]
+channel = "rsi:rete-uno"
+
+[[programme]]
+url = ["/retedue/"]
+channel = "rsi:rete-due"
+
+[[programme]]
+url = ["/retetre/"]
+channel = "rsi:rete-tre"
+
+[[programme]]
+url = ["srg-ssr.ch/m/rr/", "srgssr/rr/"]
+channel = "rtr:12fb886e-b7aa-4e55-beb2-45dbc619f3c4"
+
+[[programme]]
+url = ["//radiolac.ice"]
+feeds = [
+    "https://rss.buzzsprout.com/2453031.rss",
+    "https://rss.buzzsprout.com/2537660.rss",
+    "https://rss.buzzsprout.com/2537691.rss",
+    "https://rss.buzzsprout.com/2299387.rss",
+]
+
+[[programme]]
+url = ["//onefm.ice"]
+feeds = [
+    "https://rss.buzzsprout.com/2321847.rss",
+    "https://rss.buzzsprout.com/2243399.rss",
+]
+
+[[programme]]
+url = ["//radiofribourg.ice"]
+feeds = [
+    "https://rss.radiofr.ch/355e77e0-4b34-4ad8-834b-1b9d4370c910.xml",
+    "https://rss.radiofr.ch/ba88f50a-3510-4cf2-a214-0a9855e7c287.xml",
+    "https://rss.radiofr.ch/61edf63c-056a-4ef1-a2a2-b7db9868ef9b.xml",
+    "https://rss.radiofr.ch/e0fdc43c-628b-496e-b3cd-1d17537eeef8.xml",
+    "https://rss.radiofr.ch/665a974e-6f97-4328-bffc-9579f3f4a669.xml",
+    "https://rss.radiofr.ch/aa746f86-9c2a-406b-b7a2-bb3aaf212adb.xml",
+]
+
+[[programme]]
+url = ["hls/radio3i"]
+feeds = [
+    "https://radio3i.ch/rss.xml",
+]
+
+[[programme]]
+url = ["smartradio.ch:8502/"]
+feeds = [
+    "https://radioticino.com/Podcast/News/feed.xml",
+    "https://radioticino.com/Podcast/Canetta/feed.xml",
+    "https://radioticino.com/Podcast/Agenda/feed.xml",
+    "https://radioticino.com/Podcast/Startup/feed.xml",
+    "https://radioticino.com/Podcast/Nonholeta/feed.xml",
+    "https://radioticino.com/Podcast/Rockeconomy/feed.xml",
+    "https://radioticino.com/Podcast/Oroscopo/feed.xml",
+]
+
+[[programme]]
+url = ["mp3.radiox.ch"]
+feeds = [
+    "https://radiox.ch/podcast/cc3400ec-ac55-4939-8ef7-91df523714ae.xml",
+    "https://radiox.ch/podcast/ecc86928-6f67-4676-87c7-c6b3d52508e0.xml",
+    "https://radiox.ch/podcast/d1a26612-6fd5-4b9b-b44f-19218c8d0847.xml",
+    "https://radiox.ch/podcast/cde48024-fa78-4743-8265-c3f25d98d0df.xml",
+]
+
+[[programme]]
+url = ["stream.rabe.ch"]
+feeds = [
+    "https://letscast.fm/podcasts/radio-rabe-c51491ca/feed",
+]
+
+[[programme]]
+url = ["/radiozuerisee"]
+feeds = [
+    "https://feeds.simplecast.com/QaA7Dq_T",
+]
+
+[[programme]]
+url = ["streambase.ch/radio24/"]
+feeds = [
+    "https://feeds.simplecast.com/64ParhrH",
+]
+
+[[programme]]
+url = ["stream.radio1.ch"]
+feeds = [
+    "https://2021.radio1.ch/stream/applepodcasts/filmkritiker/feed.xml",
+]
+
+[[fix]]
+match = "Radio Central"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/radiocentral/device-icons/512x512.png"
+
+[[fix]]
+match = "Radio FM1"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/radiofm1/device-icons/512x512.png"
+
+[[fix]]
+match = "Radio Argovia"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/argovia/device-icons/512x512.png"
+
+[[fix]]
+match = "Virgin Radio Switzerland"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/virginrock/device-icons/512x512.png"
+
+[[fix]]
+match = "Radio Melody"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/radiomelody/device-icons/512x512.png"
+
+[[fix]]
+match = "Radio 24"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/radio24/device-icons/512x512.png"
+
+[[fix]]
+match = "Radio 32"
+exact = true
+icon = "https://ch.az-cdn.ch/static/5.26.1/radio32/device-icons/512x512.png"
+
+[[fix]]
+match = "Life Channel"
+exact = true
+icon = "https://lifechannel.ch/wp-content/uploads/sites/2/cropped-Life-Channel-Profil-Logo-192x192.png"
+
+[[fix]]
+match = "Radio Zürisee"
+exact = true
+icon = "https://www.radiozuerisee.ch/assets/favicons/apple-icon-180x180.png"
+
+[[fix]]
+match = "Radio Basilisk"
+exact = true
+icon = "https://www.basilisk.ch/assets/favicons/apple-icon-180x180.png"
+
+[[fix]]
+match = "Radio Ticino Pop"
+exact = true
+icon = "https://radioticino.com/apple-touch-icon.png?v=2"
+
+# Hörerinnen und Hörer pro Tag, Montag bis Freitag ab 15 Jahren, alle Sprachregionen zusammen:
+# Mediapulse, erstes Halbjahr 2026. Bestimmt nur die Reihenfolge und erscheint nicht in der App.
+[listeners]
+"Radio SRF 1" = 1854850
+"Radio SRF 3" = 680200
+"Radio Swiss Pop" = 778890
+"SRF Musikwelle" = 275600
+"Radio Pilatus" = 256680
+"Radio 24" = 228380
+"Energy Zürich (NRJ)" = 215420
+"Radio Zürisee" = 210500
+"Radio Central" = 196650
+"Radio FM1" = 191800
+"Radio Argovia" = 191560
+"Vintage Radio" = 189240
+"Energy Bern (NRJ)" = 150160
+"Radio SRF 4 News" = 147800
+"Virgin Radio Switzerland" = 145820
+"Radio Melody" = 132310
+"Flashback FM" = 125660
+"Radio Top" = 118160
+"Radio 1" = 105240
+"Radio 32" = 103570
+"Radio SRF 2 Kultur" = 100810
+"Radio Basilisk" = 94320
+"Radio Sunshine" = 91960
+"Radio BERN1" = 89390
+"Energy Basel (NRJ)" = 80500
+"Radio Eviva" = 74620
+"Radio BeO" = 67550
+"Radio Grischa" = 64140
+"Radio Swiss Classic" = 60430
+"RockIT Radio" = 43940
+"Neo1" = 41350
+"Canal 3 (Deutsch)" = 39990
+"SRF Virus" = 37760
+"Radio Munot" = 30020
+"Radio Swiss Jazz" = 39590
+"RadioFr. Freiburg" = 20430
+"RTR Radio Rumantsch" = 18220
+"Life Channel" = 16390
+"RTS La Première" = 339810
+"LFM" = 135400
+"RTS Option Musique" = 107690
+"One FM" = 105530
+"Rhône FM" = 84440
+"Rouge FM" = 79130
+"RTS Couleur 3" = 73910
+"RadioFr. Fribourg" = 72930
+"Radio Lac" = 69130
+"RTN" = 53630
+"Radio Chablais" = 51050
+"RJB" = 40090
+"RFJ" = 38120
+"RadioFr. Fresh" = 31380
+"Vertical Radio" = 28520
+"RTS Espace 2" = 22210
+"Radio Suisse Classique" = 20550
+"Spoon Radio" = 19070
+"GRRIF" = 13730
+"RSI Rete Uno" = 80530
+"Radio 3i" = 67600
+"Radio Ticino" = 57730
+"RSI Rete Tre" = 48240
+"RSI Rete Due" = 15180
+"Radio Ticino Pop" = 10440
+"Radio Svizzera Classica" = 3680

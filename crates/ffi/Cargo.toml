@@ -1,0 +1,20 @@
+[package]
+name = "swissecho-ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "swissecho"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+swissecho-core = { path = "../core" }
+uniffi = "0.33"
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]

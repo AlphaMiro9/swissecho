@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget: hell; dunkel in values-night, Systemfarben ab Android 12 in v31. -->
+    <color name="widget_ground">#F2F4F1FA</color>
+    <color name="widget_text">#1B1B21</color>
+</resources>

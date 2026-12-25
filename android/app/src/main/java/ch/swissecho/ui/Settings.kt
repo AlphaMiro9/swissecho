@@ -1,0 +1,557 @@
+package ch.swissecho.ui
+
+import androidx.core.net.toUri
+import android.widget.Toast
+import ch.swissecho.reportLink
+import android.app.LocaleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.LocaleList
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ch.swissecho.Alarm
+import ch.swissecho.Buffer
+import ch.swissecho.BuildConfig
+import ch.swissecho.PlayerViewModel
+import ch.swissecho.Quality
+import ch.swissecho.R
+import ch.swissecho.Repository
+import ch.swissecho.Settings
+import ch.swissecho.UpdateResult
+import ch.swissecho.Updater
+import ch.swissecho.learning
+import ch.swissecho.moment
+import ch.swissecho.visuals.AlarmClock
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.swissecho.Kind
+
+/** Lage eines Eintrags in seiner Gruppe; aussen ist er stark gerundet, innen kaum. */
+private enum class Edge(val top: Int, val bottom: Int) { TOP(28, 6), MIDDLE(6, 6), BOTTOM(6, 28) }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Group(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            title, Modifier.padding(start = 12.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary,
+        )
+        content()
+    }
+}
+
+/** Ein Eintrag: Symbol in einer Material-Form, Titel, Zusatz und rechts ein Bedienelement. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Item(
+    @DrawableRes icon: Int,
+    title: String,
+    detail: String?,
+    edge: Edge,
+    action: Modifier,
+    trailing: @Composable () -> Unit = {},
+    below: @Composable () -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(edge.top.dp, edge.top.dp, edge.bottom.dp, edge.bottom.dp))
+            .background(colors.surfaceContainerHigh),
+    ) {
+        Row(
+            action.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Icon(painterResource(icon), null, Modifier.size(22.dp), tint = colors.onSecondaryContainer) }
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            trailing()
+        }
+        below()
+    }
+}
+
+@Composable
+private fun Entry(@DrawableRes icon: Int, title: String, detail: String?, edge: Edge, onClick: () -> Unit) =
+    Item(icon, title, detail, edge, Modifier.clickable(onClick = onClick))
+
+/** Zeile und Schalter sind ein Element, damit TalkBack beides zusammen vorliest. */
+@Composable
+private fun Toggle(@DrawableRes icon: Int, title: String, edge: Edge, checked: Boolean, onChange: (Boolean) -> Unit) =
+    Item(
+        icon, title, null, edge, Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        trailing = { Tick(checked) },
+    )
+
+/** Schalter mit Häkchen im Knopf. */
+@Composable
+private fun Tick(checked: Boolean, onChange: ((Boolean) -> Unit)? = null) = Switch(
+    checked, onChange,
+    thumbContent = { if (checked) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) },
+)
+
+/** Zeigt den gewählten Wert und klappt zum Ändern an Ort und Stelle auf. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun <T> Pick(
+    @DrawableRes icon: Int,
+    title: String,
+    edge: Edge,
+    options: List<Pair<T, String>>,
+    selected: (T) -> Boolean,
+    onSelect: (T) -> Unit,
+    hint: String? = null,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "arrow")
+    val value = options.filter { selected(it.first) }.joinToString { it.second }.ifEmpty { stringResource(R.string.all) }
+    Item(
+        icon, title, value, edge,
+        Modifier.clickable { open = !open }.semantics {
+            if (open) collapse { open = false; true } else expand { open = true; true }
+        },
+        trailing = {
+            Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+    ) {
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    options.forEach { (option, label) ->
+                        ToggleButton(selected(option), { onSelect(option) }, Modifier.semantics { role = Role.Checkbox }) { Text(label) }
+                    }
+                }
+                hint?.let {
+                    Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Sieben runde Knöpfe, Montag zuerst; ohne Auswahl läutet der Wecker einmal. */
+@Composable
+private fun Days(days: Int, content: Color, onChange: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val locale = LocalConfiguration.current.locales[0]
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        DayOfWeek.entries.forEachIndexed { i, day ->
+            val on = days and (1 shl i) != 0
+            val name = day.getDisplayName(TextStyle.FULL, locale)
+            Box(
+                Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(if (on) 24.dp else 14.dp))
+                    .background(if (on) colors.primary else content.copy(alpha = 0.1f))
+                    .toggleable(on, role = Role.Checkbox) { onChange(days xor (1 shl i)) }
+                    .semantics { contentDescription = name },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    day.getDisplayName(TextStyle.SHORT, locale).removeSuffix(".").take(2), Modifier.clearAndSetSemantics {},
+                    color = if (on) colors.onPrimary else content, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                )
+            }
+        }
+    }
+    if (days == 0) Text(stringResource(R.string.alarm_once), Modifier.padding(bottom = 6.dp), color = content, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Der Wecker als grosse Karte: Zeit antippen zum Stellen. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun AlarmCard(player: PlayerViewModel, repository: Repository, settings: Settings) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val on = settings.alarmEnabled
+    val container by animateColorAsState(if (on) colors.primaryContainer else colors.surfaceContainerHigh, label = "alarm")
+    val content = if (on) colors.onPrimaryContainer else colors.onSurface
+    val station = repository.station(settings.alarmStation) ?: player.station ?: repository.wakeStation
+    Column(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp)).drawBehind { drawRect(container) }
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch) {
+                settings.alarmEnabled = it
+                if (!it) Alarm.cancelSnooze(context)
+                if (it && settings.alarmStation.isEmpty()) settings.alarmStation = station?.id.orEmpty()
+                Alarm.schedule(context)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.ic_alarm), null, tint = content)
+            Text(stringResource(R.string.alarm), Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLargeEmphasized, color = content)
+            Tick(on)
+        }
+        val change = stringResource(R.string.alarm_time)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "%02d:%02d".format(Locale.ROOT, settings.alarmMinutes / 60, settings.alarmMinutes % 60),
+            Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = change) { picking = true },
+            style = MaterialTheme.typography.displayLargeEmphasized.copy(fontSize = 68.sp, lineHeight = 76.sp), color = content,
+        )
+            AlarmClock(on, Modifier.weight(1f).height(104.dp))
+        }
+        Days(settings.alarmDays, content) {
+            settings.alarmDays = it
+            Alarm.schedule(context)
+        }
+        if (settings.alarmSnooze > System.currentTimeMillis()) {
+            FilledTonalButton({ Alarm.cancelSnooze(context) }, Modifier.padding(bottom = 10.dp)) {
+                Icon(painterResource(R.drawable.ic_clear), null, Modifier.padding(end = 8.dp).size(18.dp))
+                Text(Alarm.snoozeText(context, settings.alarmSnooze))
+            }
+        }
+        Text(stringResource(R.string.alarm_station, station?.name ?: "–"), style = MaterialTheme.typography.titleMedium, color = content)
+        Text(stringResource(R.string.alarm_hint), Modifier.padding(top = 2.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = content)
+        val current = player.station
+        if (current != null && current.id != station?.id) {
+            Button(onClick = { settings.alarmStation = current.id }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.alarm_use_current)) }
+        }
+    }
+    if (picking) {
+        val state = rememberTimePickerState(settings.alarmMinutes / 60, settings.alarmMinutes % 60, true)
+        TimePickerDialog(
+            onDismissRequest = { picking = false },
+            title = { Text(stringResource(R.string.alarm_time)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    settings.alarmMinutes = state.hour * 60 + state.minute
+                    Alarm.schedule(context)
+                    picking = false
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
+        ) { TimePicker(state) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Settings, back: () -> Unit, bottom: Dp, modifier: Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reporting by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<UpdateResult?>(null) }
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        IconButton(back, Modifier.padding(start = 8.dp, top = 8.dp)) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
+        Text(
+            stringResource(R.string.settings), Modifier.padding(start = 24.dp, top = 4.dp, bottom = 20.dp).semantics { heading() },
+            style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onSurface,
+        )
+        AlarmCard(player, repository, settings)
+        Group(stringResource(R.string.section_playback)) {
+            Toggle(R.drawable.ic_play, stringResource(R.string.autoplay), Edge.TOP, settings.autoplay) { settings.autoplay = it }
+            Toggle(R.drawable.ic_wifi, stringResource(R.string.wifi_only), Edge.MIDDLE, settings.wifiOnly) { settings.wifiOnly = it }
+            val thrifty = remember(repository.all) { repository.thriftyCount }
+            Pick(
+                R.drawable.ic_equalizer, stringResource(R.string.quality), Edge.MIDDLE,
+                listOf(
+                    Quality.AUTO to stringResource(R.string.quality_auto),
+                    Quality.HIGH to stringResource(R.string.quality_high),
+                    Quality.SAVER to stringResource(R.string.quality_saver),
+                ),
+                { it == settings.quality }, { settings.quality = it }, stringResource(R.string.quality_hint, thrifty),
+            )
+            Pick(
+                R.drawable.ic_speed, stringResource(R.string.buffer), Edge.BOTTOM,
+                listOf(
+                    Buffer.FAST to stringResource(R.string.buffer_fast),
+                    Buffer.NORMAL to stringResource(R.string.buffer_normal),
+                    Buffer.SAFE to stringResource(R.string.buffer_safe),
+                ),
+                { it == settings.buffer }, { settings.buffer = it }, stringResource(R.string.buffer_hint),
+            )
+        }
+        Group(stringResource(R.string.section_look)) {
+            val languages = Build.VERSION.SDK_INT >= 33
+            if (languages) Languages(context)
+            Pick(
+                R.drawable.ic_map, stringResource(R.string.region), if (languages) Edge.MIDDLE else Edge.TOP,
+                REGIONS.map { it.first.name to it.second },
+                { it == settings.region }, { settings.region = if (settings.region == it) "" else it },
+            )
+            val genres = remember(repository.all) { repository.all.flatMap { it.genres }.distinct().sorted() }
+            Pick(
+                R.drawable.ic_music, stringResource(R.string.genres), Edge.BOTTOM, genres.map { it to it },
+                { it in settings.genres },
+                { settings.genres = if (it in settings.genres) settings.genres - it else settings.genres + it },
+            )
+        }
+        Personal(repository, settings)
+        Group(stringResource(R.string.section_catalog)) {
+            val state = stringResource(R.string.catalog_state, repository.all.size, repository.built)
+            // Ohne eingerichtete Quelle gibt es nichts zu prüfen; neue Sender kommen dann mit der App.
+            if (Updater.configured) {
+                Toggle(R.drawable.ic_refresh, stringResource(R.string.auto_update), Edge.TOP, settings.autoUpdate) { settings.autoUpdate = it }
+                val message = when (update) {
+                    UpdateResult.UPDATED -> R.string.update_ok
+                    UpdateResult.FAILED -> R.string.update_failed
+                    null -> null
+                }
+                Entry(
+                    R.drawable.ic_search, stringResource(R.string.check_now),
+                    listOfNotNull(state, message?.let { stringResource(it) }).joinToString("\n"), Edge.MIDDLE,
+                ) { scope.launch { update = Updater.run(context) } }
+            } else {
+                Item(R.drawable.ic_list, state, null, Edge.TOP, Modifier)
+            }
+            val own = repository.ownCount
+            Entry(R.drawable.ic_add, stringResource(R.string.report), null, if (own > 0) Edge.MIDDLE else Edge.BOTTOM) { reporting = true }
+            if (own > 0) Entry(R.drawable.ic_delete, stringResource(R.string.remove_custom, own), null, Edge.BOTTOM) { clearing = true }
+        }
+        Backup(repository)
+        Group(stringResource(R.string.about)) {
+            Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, Edge.TOP) { settings.onboarded = false }
+            Item(
+                R.drawable.ic_info, "SwissEcho",
+                stringResource(R.string.about_text, BuildConfig.VERSION_NAME) + "\n" + stringResource(R.string.map_credit),
+                Edge.BOTTOM, Modifier.semantics(mergeDescendants = true) {},
+            )
+        }
+        Spacer(Modifier.height(bottom + 16.dp))
+    }
+    if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, repository::clearOwn)
+    if (reporting) ReportDialog(player, repository) { reporting = false }
+}
+
+@androidx.annotation.RequiresApi(33)
+@Composable
+private fun Languages(context: Context) {
+    val manager = context.getSystemService(LocaleManager::class.java)
+    // Ohne eigene Wahl gilt die Sprache des Geräts.
+    val current = LocalConfiguration.current.locales[0].language
+    Pick(
+        R.drawable.ic_language, stringResource(R.string.language), Edge.TOP,
+        listOf("de" to "Deutsch", "fr" to "Français", "it" to "Italiano", "rm" to "Rumantsch", "en" to "English"),
+        { it == current }, { manager.applicationLocales = LocaleList.forLanguageTags(it) },
+    )
+}
+
+/** Rückfrage vor etwas, das sich nicht zurücknehmen lässt. */
+@Composable
+private fun Confirm(title: String, text: String, close: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton(onClick = { close(); onConfirm() }) { Text(stringResource(R.string.delete)) } },
+    dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+)
+
+/** Persönliche Vorschläge: ausschalten, ansehen, löschen. */
+@Composable
+private fun Personal(repository: Repository, settings: Settings) {
+    val learning = LocalContext.current.learning
+    val colors = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    Group(stringResource(R.string.personal)) {
+        Item(
+            R.drawable.ic_heart, stringResource(R.string.personal_on), stringResource(R.string.personal_text), Edge.TOP,
+            Modifier.toggleable(settings.personal, role = Role.Switch, onValueChange = learning::switch), trailing = { Tick(settings.personal) },
+        )
+        Item(
+            R.drawable.ic_info, stringResource(R.string.personal_view), null, Edge.MIDDLE,
+            Modifier.clickable { open = !open }.semantics { if (open) collapse { open = false; true } else expand { open = true; true } },
+            trailing = { Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f), tint = colors.onSurfaceVariant) },
+        ) {
+            AnimatedVisibility(open) {
+                val parts = listOf(R.string.part_morning, R.string.part_day, R.string.part_evening, R.string.part_night)
+                val lines = remember(learning.revision, repository.all) {
+                    repository.habits().mapNotNull { h -> repository.station(h.station)?.let { h.part.toInt() to listOfNotNull(it.name, h.genre).joinToString(" · ") } }
+                }
+                val shows = remember(learning.revision) { learning.known.shows(moment()).take(5).joinToString { it.name } }
+                val hidden = remember(learning.revision) { listOf(Kind.STATION, Kind.SHOW).flatMap { kind -> learning.hidden(kind).map { kind to it } } }
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (lines.isEmpty() && shows.isEmpty() && hidden.isEmpty()) Text(stringResource(R.string.personal_empty), color = colors.onSurfaceVariant)
+                    lines.forEach { (part, text) -> Learned(stringResource(parts[part]), text) }
+                    if (shows.isNotEmpty()) Learned(stringResource(R.string.podcasts_tab), shows)
+                    if (hidden.isNotEmpty()) {
+                        Text(stringResource(R.string.less_list), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            hidden.forEach { (kind, known) ->
+                                val name = repository.station(known.id)?.name ?: known.name
+                                ToggleButton(true, { learning.less(kind, known.id, "", false) }) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Entry(R.drawable.ic_delete, stringResource(R.string.personal_clear), null, Edge.BOTTOM) { clearing = true }
+    }
+    if (clearing) Confirm(stringResource(R.string.personal_clear), stringResource(R.string.cannot_undo), { clearing = false }, learning::clear)
+}
+
+@Composable
+private fun Learned(label: String, text: String) = Column {
+    Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+    Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+}
+
+/** Favoriten und Vorlieben als Datei sichern und zurückholen. */
+@Composable
+private fun Backup(repository: Repository) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ok by remember { mutableStateOf<Boolean?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                        .use { it.write(repository.exportBackup().encodeToByteArray()) }
+                }.isSuccess
+            }
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+                        val buffer = CharArray(1_000_000)
+                        var length = 0
+                        while (length < buffer.size) {
+                            val n = reader.read(buffer, length, buffer.size - length)
+                            if (n < 0) break
+                            length += n
+                        }
+                        String(buffer, 0, length)
+                    }
+                }.getOrNull()
+            }
+            ok = text != null && repository.importBackup(text)
+        }
+    }
+    Group(stringResource(R.string.backup)) {
+        val result = ok?.let { stringResource(if (it) R.string.backup_done else R.string.backup_failed) }
+        Entry(R.drawable.ic_save, stringResource(R.string.export_), result ?: stringResource(R.string.backup_text), Edge.TOP) {
+            export.launch("swissecho.json")
+        }
+        // Manche Dateianbieter kennen den JSON-Typ nicht, darum alle Dateien; geprüft wird der Inhalt.
+        Entry(R.drawable.ic_restore, stringResource(R.string.import_), null, Edge.BOTTOM) { import.launch(arrayOf("*/*")) }
+    }
+}
+
+/** Fehlenden Sender testen, bei sich speichern oder auf GitHub melden. */
+@Composable
+private fun ReportDialog(player: PlayerViewModel, repository: Repository, close: () -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    val address = url.trim()
+    val valid = name.isNotBlank() && (address.startsWith("https://") || address.startsWith("http://"))
+    fun station() = repository.customStation(name.trim(), address)
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.report)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.report_text))
+                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.station_name)) }, singleLine = true)
+                OutlinedTextField(url, { url = it.take(500) }, label = { Text(stringResource(R.string.station_url)) }, singleLine = true)
+                Row {
+                    TextButton(onClick = { player.tryStation(station()) }, enabled = valid) {
+                        Text(stringResource(R.string.try_station))
+                    }
+                    TextButton(enabled = valid, onClick = {
+                        val link = reportLink(station().id, name.trim(), address)
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
+                            .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
+                    }) { Text(stringResource(R.string.report_github)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = { repository.saveOwn(station()); close() }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+    )
+}

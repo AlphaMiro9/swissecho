@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einfarbig für «Icons nach Hintergrund einfärben». -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.3" android:pathData="M-174,1120 L472,312 Q512,258 552,312 L1198,1120Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M-86,1120 L472,422 Q512,368 552,422 L1110,1120Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M2,1120 L472,532 Q512,478 552,532 L1022,1120Z" />
+</vector>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Viele Radiostreams bieten nur HTTP an. Die App überträgt keine persönlichen Daten. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

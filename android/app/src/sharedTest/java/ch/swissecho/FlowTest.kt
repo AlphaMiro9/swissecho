@@ -1,0 +1,202 @@
+package ch.swissecho
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import android.content.Context
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Bedienabläufe; laufen auf dem Handy und mit Robolectric auch ohne Gerät. */
+@RunWith(AndroidJUnit4::class)
+class FlowTest {
+    init {
+        ch.swissecho.visuals.motion = false
+        ch.swissecho.playback.PlaybackService.castButton = false
+    }
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun text(id: Int) = rule.activity.getString(id)
+
+    @Before
+    fun reset() {
+        rule.runOnUiThread { context.settings.onboarded = true }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun genreFromHomeClearsOldSearch() {
+        rule.onNodeWithContentDescription(text(R.string.discover)).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("xqzxqz")
+        rule.waitUntil(5000) { rule.onAllNodesWithText(text(R.string.search_empty)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.home)).performClick()
+        val genre = context.repository.all.flatMap { it.genres }.groupingBy { it }.eachCount().maxBy { it.value }.key
+        rule.onNodeWithTag("home").performScrollToNode(hasText(genre) and hasClickAction())
+        // Nach dem Rollen kann die Karte noch unter der schwebenden Leiste liegen.
+        rule.onNode(hasText(genre) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        // Der Seitenwechsel ist animiert; erst danach zählt, was dasteht.
+        rule.waitUntil(15000) { runCatching { rule.onNode(hasSetTextAction()).assertIsDisplayed() }.isSuccess }
+        rule.onNodeWithText("xqzxqz").assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.search_empty)).assertDoesNotExist()
+        assertTrue(rule.onAllNodesWithText(genre, substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun searchIsReadyToTypeFromBarAndMap() {
+        fun ready() = rule.waitUntil(5000) { runCatching { rule.onNode(hasSetTextAction()).assertIsFocused() }.isSuccess }
+        rule.onNodeWithContentDescription(text(R.string.discover)).performClick()
+        ready()
+        rule.onNodeWithContentDescription(text(R.string.map)).performClick()
+        rule.waitUntil(5000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.search)).performClick()
+        ready()
+    }
+
+    /** Der Griff am Rand führt bis ganz ans Ende der Liste und schliesst die Tastatur. */
+    @Test
+    fun scrollThumbReachesTheEndAndHidesKeyboard() {
+        rule.onNodeWithContentDescription(text(R.string.discover)).performClick()
+        rule.waitUntil(5000) { runCatching { rule.onNode(hasSetTextAction()).assertIsFocused() }.isSuccess }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("scroll").fetchSemanticsNodes().isNotEmpty() }
+        val first = rule.onNodeWithTag("scroll").fetchSemanticsNode().boundsInRoot.top
+        rule.onNodeWithTag("scroll").performTouchInput { swipe(center, center + Offset(0f, 5000f), 600) }
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).assertIsNotFocused()
+        assertTrue(rule.onNodeWithTag("scroll").fetchSemanticsNode().boundsInRoot.top > first + 100)
+        val range = rule.onNodeWithTag("results").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue("${range.value()} von ${range.maxValue()}", range.value() >= range.maxValue() * 0.97f)
+    }
+
+    /** Egal wie heftig man wischt: Am Ende steht genau ein Sender in der Mitte, und er spielt. */
+    @Test
+    fun dialAlwaysStopsCentred() {
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        rule.runOnUiThread { vm.expanded = true }
+        val dial = rule.onNodeWithTag("dial")
+        for (millis in listOf(40L, 60L, 90L, 150L, 400L, 40L)) {
+            dial.performTouchInput { swipeLeft(durationMillis = millis) }
+            // Ein zweiter, abgebrochener Wisch mitten in der Bewegung.
+            dial.performTouchInput { swipe(center, center + Offset(37f, 0f), 30) }
+            rule.waitForIdle()
+            Thread.sleep(700)
+            rule.waitForIdle()
+            val box = dial.fetchSemanticsNode().boundsInRoot
+            val chosen = rule.onNode(isSelected() and hasAnyAncestor(hasTestTag("dial"))).fetchSemanticsNode().boundsInRoot
+            assertEquals("nach $millis ms", box.center.x, chosen.center.x, 3f)
+        }
+        rule.runOnUiThread { if (vm.playing || vm.buffering) vm.toggle() }
+    }
+
+    /** Wegwischen räumt die Sender weg, schliesst aber nicht den Player; hochwischen holt sie zurück. */
+    @Test
+    fun dialFoldsAwayAndComesBack() {
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        rule.runOnUiThread { context.settings.dialFolded = false; vm.expanded = true }
+        rule.onNodeWithTag("dial").performTouchInput { swipe(center, center + Offset(0f, height * 0.8f), 200) }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isEmpty() }
+        assertTrue(context.settings.dialFolded)
+        assertTrue(vm.expanded)
+        rule.onNodeWithTag("fold").performTouchInput { swipe(center, center - Offset(0f, 600f), 200) }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fold").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isEmpty() }
+        // Auch weiter oben im Player hochwischen genügt.
+        rule.onNodeWithContentDescription(text(R.string.play)).performTouchInput { swipe(center, center - Offset(0f, 600f), 200) }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(!context.settings.dialFolded)
+        rule.runOnUiThread { vm.expanded = false }
+    }
+
+    @Test
+    fun recordingsLiveInFavorites() {
+        rule.onNodeWithContentDescription(text(R.string.favorites)).performClick()
+        rule.onNode(hasScrollToNodeAction() and !hasTestTag("tabs")).performScrollToNode(hasText(text(R.string.recordings)))
+        rule.onNodeWithText(text(R.string.recordings)).assertIsDisplayed()
+    }
+
+    /** Ziehen auf eine Gruppe legt den Sender hinein, egal wie lange der Finger darüber zögert. */
+    @Test
+    fun favoriteDragsIntoEmptyGroup() {
+        val r = context.repository
+        val before = r.groups
+        val picks = r.all.take(3).map { it.id }
+        rule.onNodeWithContentDescription(text(R.string.favorites)).performClick()
+        for (hesitate in 0..3) {
+            rule.runOnUiThread { r.arrange(listOf(Group("", picks), Group("Morgen", emptyList()))) }
+            rule.waitForIdle()
+            val name = r.station(picks[0])!!.name
+            val way = rule.onNodeWithText(text(R.string.group_drop)).fetchSemanticsNode().boundsInRoot.center - rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.center
+            rule.onNodeWithText(name).performTouchInput {
+                down(center)
+                advanceEventTime(800)
+                repeat(20) { moveBy(way / 20f, 32) }
+            }
+            rule.waitForIdle()
+            repeat(hesitate) {
+                rule.onRoot().performTouchInput { moveBy(Offset(2f, 0f), 200) }
+                rule.waitForIdle()
+            }
+            rule.onRoot().performTouchInput { up() }
+            rule.waitForIdle()
+            assertEquals("$hesitate Mal gezögert", listOf(picks[0]), r.groups.first { it.name == "Morgen" }.ids)
+        }
+        rule.runOnUiThread { r.arrange(before) }
+    }
+
+    /** Ohne Bearbeitungsmodus: gedrückt halten, ziehen, loslassen. */
+    @Test
+    fun favoritesReorderByLongPress() {
+        val r = context.repository
+        val before = r.groups
+        val picks = r.all.take(3)
+        rule.runOnUiThread { r.arrange(listOf(Group("", picks.map { it.id }))) }
+        rule.onNodeWithContentDescription(text(R.string.favorites)).performClick()
+        rule.waitForIdle()
+        val target = rule.onNodeWithText(picks[2].name).fetchSemanticsNode().boundsInRoot
+        val source = rule.onNodeWithText(picks[0].name).fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithText(picks[0].name).performTouchInput {
+            down(center)
+            advanceEventTime(800)
+            val way = target.center - source.center
+            repeat(20) { moveBy(way / 20f, 32) }
+            advanceEventTime(300)
+            up()
+        }
+        rule.waitForIdle()
+        val ids = r.groups.flatMap { it.ids }
+        assertEquals(listOf(picks[1].id, picks[2].id, picks[0].id), ids)
+        rule.runOnUiThread { r.arrange(before) }
+    }
+}

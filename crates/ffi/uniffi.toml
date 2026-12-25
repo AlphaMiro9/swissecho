@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "uniffi.swissecho"
+android = true
+java_8_compatible = true

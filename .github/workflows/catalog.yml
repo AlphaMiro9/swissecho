@@ -1,0 +1,30 @@
+# Baut jede Nacht den Senderkatalog, signiert ihn und legt ihn als Release-Datei ab.
+# Braucht das Geheimnis SWISSECHO_SIGNING_KEY und die Variable CATALOG_ENABLED=true.
+name: Senderkatalog
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: catalog
+jobs:
+  build:
+    if: vars.CATALOG_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      # Der letzte veröffentlichte Stand ist Massstab für Kennungen und Senderverlust.
+      - run: gh release download catalog --pattern catalog.json --output catalog.json || cp android/app/src/main/assets/catalog.json catalog.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: cargo run --release -p swissecho-catalog -- catalog.json --check
+      - run: cargo run --release -p swissecho-catalog -- sign catalog.json
+        env:
+          SWISSECHO_SIGNING_KEY: ${{ secrets.SWISSECHO_SIGNING_KEY }}
+      - run: |
+          gh release view catalog >/dev/null 2>&1 || gh release create catalog --title "Senderkatalog" --notes "Wird jede Nacht automatisch erneuert. Die App holt sich diese Datei selbst." --prerelease --latest=false
+          gh release upload catalog catalog.json catalog.json.sig --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

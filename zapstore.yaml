@@ -17,8 +17,9 @@ description: |
 tags: [radio, podcast, switzerland, schweiz, music, news, privacy]
 icon: design/app-icon-512.png
 images:
-  - design/store/1-sender.png
-  - design/store/2-player.png
-  - design/store/3-podcasts.png
-  - design/store/4-karte.png
+  - store-listing/de-DE/phone/01-stations.jpg
+  - store-listing/de-DE/phone/02-player.jpg
+  - store-listing/de-DE/phone/03-podcasts.jpg
+  - store-listing/de-DE/phone/04-map.jpg
+  - store-listing/de-DE/phone/05-home.jpg
 metadata_sources: []

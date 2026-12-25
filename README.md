@@ -118,3 +118,5 @@ SwissEcho ist ein unabhängiges Projekt und mit keinem Sender verbunden. Streams
 ## Zapstore
 
 Der Eintrag steht in `zapstore.yaml`. Einmal einrichten, nur durch den Entwickler selbst: `node tools/zapstore-key.mjs` starten, dann `tools/zapstore.sh`. Bei der Frage nach künftigen Versionen «Set up CI/CD publishing (advanced)» wählen und den gezeigten `npub` einfügen. Danach bringt GitHub jede neue Version selbst dorthin. `tools/zapstore.sh check` zeigt den Stand. Der Nachweis gilt zwei Jahre.
+
+Die Bilder macht [Screenshot Studio](https://github.com/bernaferrari/screenshot-studio) 0.1.1 aus echten Aufnahmen: Texte in `store-listing/<Sprache>/copy.json`, Aussehen in `theme.css` und `theme.ts`, erzeugen mit `npx screenshot-studio@0.1.1 export --gallery phone`.

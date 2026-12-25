@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/screenshot-studio/studio/schemas/profiles.schema.json",
+  "phone": {
+    "width": 1080,
+    "height": 2160,
+    "frame": "phone",
+    "label": "Phone",
+    "captureWidth": 1080,
+    "captureHeight": 2400
+  }
+}

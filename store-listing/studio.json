@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/screenshot-studio/studio/schemas/studio.schema.json",
+  "app": "SwissEcho",
+  "locales": [
+    "de-DE",
+    "en-US"
+  ],
+  "defaultLocale": "de-DE",
+  "supersample": 2
+}

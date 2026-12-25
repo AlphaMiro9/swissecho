@@ -373,6 +373,7 @@ private fun GenreCard(genre: String, index: Int, modifier: Modifier, onClick: ()
 @Composable
 private fun Highlights(stations: List<Station>, player: PlayerViewModel, onLess: ((Station) -> Unit)?) {
     val state = rememberCarouselState { stations.size }
+    ScrollTicks(state)
     HorizontalMultiBrowseCarousel(
         state, preferredItemWidth = 132.dp, itemSpacing = 8.dp,
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -401,7 +402,6 @@ private fun StationStrip(stations: List<Station>, player: PlayerViewModel, ranke
     // Eine neue Reihenfolge beginnt vorn; sonst bliebe die Reihe am alten ersten Sender hängen.
     val ids = stations.map { it.id }
     LaunchedEffect(ids) { if (!state.isScrollInProgress) state.scrollToItem(0) }
-    ScrollTicks(state)
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(stations, key = { _, s -> s.id }) { i, s ->
             Removable(

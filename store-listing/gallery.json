@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/screenshot-studio/studio/schemas/gallery.schema.json",
+  "phone": [
+    {
+      "feature": "stations",
+      "raw": "phone/01-stations.png",
+      "layout": "big"
+    },
+    {
+      "feature": "player",
+      "raw": "phone/02-player.png",
+      "layout": "big"
+    },
+    {
+      "feature": "podcasts",
+      "raw": "phone/03-podcasts.png",
+      "layout": "big"
+    },
+    {
+      "feature": "map",
+      "raw": "phone/04-map.png",
+      "layout": "big"
+    },
+    {
+      "feature": "home",
+      "raw": "phone/05-home.png",
+      "layout": "big"
+    }
+  ]
+}

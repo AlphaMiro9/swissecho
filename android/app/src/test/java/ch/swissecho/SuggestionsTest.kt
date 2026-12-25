@@ -3,11 +3,23 @@ package ch.swissecho
 import android.content.Context
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
 import ch.swissecho.playback.CLIP
+import ch.swissecho.ui.HomeScreen
 import ch.swissecho.ui.Onboarding
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,6 +84,30 @@ class SuggestionsTest {
         repeat(20) { r.rememberStarted(Started("https://a/$it.mp3", "$it", "S", "", 1000)) }
         assertEquals(0, r.position(CLIP + url))
         assertTrue(url in r.seen)
+    }
+
+    /** Beim Wischen klickt nur «Für dich», die Reihe «Im Moment beliebt» bleibt still. */
+    @Test
+    fun onlyTheForYouRowTicksWhileSwiping() {
+        val r = context.repository
+        val player = PlayerViewModel(rule.activity.application)
+        var ticks = 0
+        val haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                if (hapticFeedbackType == HapticFeedbackType.VirtualKey) ticks++
+            }
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) { HomeScreen(player, r, context.settings, {}, {}, 0.dp, Modifier) }
+        }
+        fun swipe(row: Int) {
+            rule.onAllNodes(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("home")))[row].performTouchInput { swipeLeft() }
+            rule.waitForIdle()
+        }
+        swipe(1)
+        assertEquals(0, ticks)
+        swipe(0)
+        assertTrue(ticks > 0)
     }
 
     @Test

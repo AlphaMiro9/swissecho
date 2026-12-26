@@ -10,7 +10,10 @@ check() { env -u SIGN_WITH "$zapstore" check --json || true; }
 wanted=$(check | jq -r '.apk.version_code // empty')
 if [ -z "$wanted" ]; then echo "::error::Keine Version zum Veröffentlichen gefunden"; exit 1; fi
 
-result=$("$zapstore" publish -q --json) || true
+# Erfolg steht in der normalen Ausgabe, Fehler im Fehlerkanal; auch "schon veröffentlicht" zählt dort als Fehler.
+errors=$(mktemp)
+result=$("$zapstore" publish -q --json 2> "$errors") || true
+if [ -z "$result" ]; then result=$(grep -m1 '^{' "$errors" || echo '{}'); fi
 echo "$result" | jq .
 if ! echo "$result" | jq -e '.ok == true or .error.code == "release_already_published"' > /dev/null; then
   echo "::error::Der Zapstore nahm Version $wanted nicht an: $(echo "$result" | jq -r '.error.detail // "kein Grund genannt"')"

@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import androidx.media3.common.C
@@ -35,6 +36,12 @@ data class Recording(val uri: Uri, val name: String, val time: Long, val duratio
 
 /** Darunter hört eine Aufnahme auf: Die Datei braucht zum Abschliessen noch Platz, sonst wäre alles verloren. */
 private const val RESERVE = 20L shl 20
+
+/** Wartet auf den Kodierer, aber nicht ewig. */
+internal class Patience(private val millis: Long) {
+    private val since = SystemClock.elapsedRealtime()
+    val over: Boolean get() = SystemClock.elapsedRealtime() - since > millis
+}
 
 internal fun roomToRecord(free: Long) = free > RESERVE
 
@@ -121,7 +128,10 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
 
         /** Schreibt fertige Pakete; mit [end] bis zum letzten. */
         fun drain(end: Boolean) {
+            val limit = Patience(5000)
             while (true) {
+                // Meldet der Kodierer das Ende nie, zählt, was schon geschrieben ist.
+                if (end && limit.over) return
                 val index = codec.dequeueOutputBuffer(info, if (end) 10_000 else 0)
                 when {
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
@@ -172,7 +182,8 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
                     drain(false)
                 }
             }
-            while (true) {
+            val limit = Patience(5000)
+            while (!limit.over) {
                 val index = codec.dequeueInputBuffer(10_000)
                 if (index >= 0) {
                     codec.queueInputBuffer(index, 0, 0, time(), MediaCodec.BUFFER_FLAG_END_OF_STREAM)

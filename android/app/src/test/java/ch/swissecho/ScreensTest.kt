@@ -133,7 +133,7 @@ open class ScreensTest {
             shot("17-posteingang-karte")
             rule.onNodeWithText(text(R.string.inbox)).performClick()
             rule.waitForIdle()
-            rule.runOnUiThread { r.markSeen("https://example.org/1-1.mp3") }
+            rule.runOnUiThread { r.markSeen(feeds.episode(1, 1)) }
             shot("17-posteingang")
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             rule.waitForIdle()

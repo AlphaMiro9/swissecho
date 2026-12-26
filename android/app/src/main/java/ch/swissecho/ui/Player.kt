@@ -188,10 +188,11 @@ fun PlayerScreen(
                     // Favoriten zuerst, danach Vorschläge passend zur Tageszeit, damit die Skala nie leer wirkt.
                     (favorites + repository.forYou(moment(), 60, repository.favorites).filter { it.id !in repository.favorites }).take(60)
                 }
-                // Ein Sender von anderswo (Karte, Suche) kommt dazu und bleibt, damit die Skala beim Weiterdrehen nicht springt.
-                var guest by remember(dial) { mutableStateOf<Station?>(null) }
+                // Ein Sender von anderswo (Karte, Suche) kommt dazu und bleibt, damit die Skala beim Weiterdrehen nicht springt,
+                // auch wenn gerade eine neue Senderliste eintrifft.
+                var guest by remember { mutableStateOf<Station?>(null) }
                 player.station?.let { playing -> if (playing != guest && dial.none { it.id == playing.id }) guest = playing }
-                val shown = remember(dial, guest) { withGuest(dial, guest, repository.favoriteStations().size) }
+                val shown = remember(dial, guest) { withGuest(dial, guest?.takeIf { g -> dial.none { it.id == g.id } }, repository.favoriteStations().size) }
                 if (player.clip != null) MoreEpisodes(player, repository) else Foldable(settings) { Dial(shown, player) }
             }
         }

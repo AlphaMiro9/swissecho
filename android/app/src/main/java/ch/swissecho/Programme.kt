@@ -64,6 +64,10 @@ object Programme {
 
     /** Längere Shownotes werden gekürzt, damit wenige Feeds nicht den Speicher füllen. */
     private const val NOTES = 20_000
+
+    /** Feeds sind bis zu einigen Megabyte gross; was weit darüber liegt, füllte nur den Speicher. */
+    private const val FEED_BYTES = 20_000_000L
+    private const val TEXT_BYTES = 5_000_000L
     private val REDIRECTS = setOf(301, 302, 303, 307, 308)
     private const val FRESH = 15 * 60_000L
 
@@ -106,7 +110,7 @@ object Programme {
         return open(next, hops - 1, read)
     }
 
-    internal fun text(url: String) = open(url, read = { it.readBytes().decodeToString() })
+    internal fun text(url: String) = open(url, read = { Capped(it, TEXT_BYTES).readBytes().decodeToString() })
 
     private fun json(url: String) = JSONObject(text(url))
 
@@ -219,7 +223,7 @@ object Programme {
         // Nach Neuem in allen gemerkten Podcasts wird seltener gefragt als beim Öffnen eines einzelnen.
         if (copy != null && SystemClock.elapsedRealtime() - copy.time < if (limit < EPISODES) 4 * FRESH else FRESH) return copy.feed
         // Ohne Netz ist der frühere Stand besser als keiner.
-        return attempt { open(url, read = { parseFeed(url, it, limit) }) }?.also { feeds.put(key, Copy(SystemClock.elapsedRealtime(), it)) } ?: copy?.feed
+        return attempt { open(url, read = { parseFeed(url, Capped(it, FEED_BYTES), limit) }) }?.also { feeds.put(key, Copy(SystemClock.elapsedRealtime(), it)) } ?: copy?.feed
     }
 
     /** Liest Kopf und neuste Folgen eines RSS-Feeds. */
@@ -231,15 +235,17 @@ object Programme {
         var title = ""
         var lead = ""
         var image = ""
-        val episodes = mutableListOf<Episode>()
+        var episodes = mutableListOf<Episode>()
+        var count = 0
+        var first = 0L
         var item: MutableMap<String, String>? = null
         var inImage = false
         fun content(): String = if (parser.next() == XmlPullParser.TEXT) parser.text.trim() else ""
         // Manche Feeds beginnen mit der ältesten Folge; dann steht das Neuste ganz am Schluss.
         fun complete(): Boolean {
-            if (episodes.size < limit) return false
-            val rising = episodes.first().time in 1..<episodes.last().time
-            return !rising || episodes.size >= 5000
+            if (count < limit) return false
+            val rising = first in 1..<episodes.last().time
+            return !rising || count >= 5000
         }
         while (!complete()) {
             val event = parser.next()
@@ -268,11 +274,14 @@ object Programme {
                 if (name == "item" && current != null) {
                     val address = current["url"].orEmpty()
                     if (address.startsWith("http")) {
+                        // Nur das Neuste behalten, auch wenn der Feed mit dem Ältesten beginnt.
+                        if (episodes.size >= 2 * limit) episodes = episodes.sortedBy { it.time }.takeLast(limit).toMutableList()
                         episodes += Episode(
                             current["guid"].orEmpty().ifEmpty { address }, current["title"].orEmpty(), title,
                             parseTime(current["pubDate"].orEmpty()), parseDuration(current["itunes:duration"].orEmpty()),
                             address, "", current["image"] ?: image, current["notes"].orEmpty(),
                         )
+                        if (count++ == 0) first = episodes.last().time
                     }
                     item = null
                 }

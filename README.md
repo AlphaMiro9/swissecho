@@ -57,4 +57,4 @@ Vorschläge entstehen auf deinem Gerät und bleiben dort. Du kannst sie ansehen,
 
 ---
 
-<sub>SwissEcho ist unabhängig und mit keinem Sender verbunden. Namen, Logos und Streams gehören den jeweiligen Sendern; wer seinen Eintrag ändern oder entfernen lassen möchte, [meldet sich](https://github.com/AlphaMiro9/swissecho/issues). Der Code steht unter der [GPL-3.0-or-later](LICENSE), Namen und Logos Dritter sind davon ausgenommen.</sub>
+<sub>SwissEcho ist unabhängig und mit keinem Sender verbunden. Namen, Logos und Streams gehören den jeweiligen Sendern; wer seinen Eintrag ändern oder entfernen lassen möchte, [meldet sich](https://github.com/AlphaMiro9/swissecho/issues). Der Code steht unter der [GPL-3.0-or-later](LICENSE), Namen und Logos Dritter sind davon ausgenommen. [Code signing policy](CODE-SIGNING.md)</sub>

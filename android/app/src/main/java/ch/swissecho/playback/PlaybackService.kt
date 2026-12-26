@@ -447,7 +447,7 @@ class PlaybackService : MediaLibraryService() {
     private fun use(player: Player, address: String) {
         val station = station(player) ?: return
         if (player.currentMediaItem?.localConfiguration?.uri.toString() == address) return
-        Log.i("SwissEcho", "Andere Adresse für ${station.name}")
+        Log.i("SwissEcho", "Andere Adresse")
         swapping = true
         timeshift.close()
         shift = 0.0

@@ -87,6 +87,13 @@ object Programme {
 
     private fun lautfm(station: Station) = LAUT.find(station.url)?.groupValues?.get(1)
 
+    /** Ziel einer Weiterleitung; was verschlüsselt begann, bleibt es. */
+    internal fun redirected(from: URL, location: String): String {
+        val to = URL(from, location).toString()
+        check(to.startsWith("http")) { "Weiterleitung" }
+        return if (from.protocol == "https" && to.startsWith("http://")) "https://" + to.removePrefix("http://") else to
+    }
+
     private tailrec fun <T> open(url: String, hops: Int = 5, read: (InputStream) -> T): T {
         val connection = URL(url).openConnection() as HttpURLConnection
         val next: String
@@ -102,8 +109,7 @@ object Programme {
                 return connection.inputStream.use(read)
             }
             check(hops > 0) { "zu viele Weiterleitungen" }
-            next = URL(connection.url, checkNotNull(connection.getHeaderField("Location"))).toString()
-            check(next.startsWith("http")) { "Weiterleitung" }
+            next = redirected(connection.url, checkNotNull(connection.getHeaderField("Location")))
         } finally {
             connection.disconnect()
         }

@@ -941,3 +941,65 @@ fn bilder() {
         }
     });
 }
+
+/// Zwei ganze Programme, von der Einladung bis zum gleichen Stand; nur Fenster und Platte fehlen.
+#[test]
+fn two_apps_meet_and_stay_the_same() {
+    use crate::peers::Bridge;
+    use swissecho_sync::Service;
+    struct App {
+        state: State,
+        service: Service,
+        news: tokio::sync::mpsc::UnboundedReceiver<Message>,
+        file: std::path::PathBuf,
+    }
+    let app = |name: &str| {
+        let file = std::env::temp_dir().join(format!("swissecho-{name}-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let (send, news) = tokio::sync::mpsc::unbounded_channel();
+        let service = Service::start(file.clone(), name, std::sync::Arc::new(Bridge(send)));
+        // Der Test bleibt auf diesem Rechner.
+        service.reach(false);
+        App { state: state("de"), service, news, file }
+    };
+    fn until(apps: &mut [App; 2], what: &str, test: impl Fn(&[App; 2]) -> bool) {
+        let start = std::time::Instant::now();
+        while !test(apps) {
+            assert!(start.elapsed().as_secs() < 25, "{what}: {:?}", apps.each_ref().map(|a| a.service.view()));
+            for app in apps.iter_mut() {
+                while let Ok(message) = app.news.try_recv() {
+                    app.state.update(message);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    let mut apps = [app("Pult"), app("Handy")];
+    let ids: Vec<_> = [40, 50, 60].map(|i| apps[0].state.catalog.stations[i].id.clone()).into();
+    apps[0].state.library.toggle_favorite(&ids[0]);
+    apps[1].state.library.toggle_favorite(&ids[1]);
+
+    apps[0].state.update(Message::Open(Sheet::Connect));
+    apps[0].service.invite();
+    until(&mut apps, "Einladung", |a| a[0].state.peers.link.is_some());
+    assert!(apps[0].state.code.is_some());
+    let link = apps[0].state.peers.link.clone().unwrap();
+    apps[1].service.join(&link);
+    let same = |a: &[App; 2]| a[0].state.library.shared() == a[1].state.library.shared();
+    until(&mut apps, "Verbinden", |a| same(a) && a.iter().all(|a| ids[..2].iter().all(|id| a.state.library.is_favorite(id))));
+    // Das Blatt mit dem Code geht von selbst zu.
+    until(&mut apps, "Blatt", |a| a[0].state.sheet.is_none());
+
+    // Danach reicht eine Änderung auf einem Gerät, auch das Entfernen.
+    for app in &mut apps {
+        app.state.clock.now += 60_000;
+    }
+    apps[1].state.library.toggle_favorite(&ids[0]);
+    apps[1].state.library.toggle_favorite(&ids[2]);
+    assert!(apps[1].state.note());
+    apps[1].service.touch(true);
+    until(&mut apps, "Änderung", |a| same(a) && !a[0].state.library.is_favorite(&ids[0]) && a[0].state.library.is_favorite(&ids[2]));
+    for app in apps {
+        let _ = std::fs::remove_file(&app.file);
+    }
+}

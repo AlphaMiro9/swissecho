@@ -22,7 +22,11 @@ jobs:
       - run: tools/paket.sh
       - run: sudo apt-get install -y ./dist/*.deb && dbus-run-session tools/probelauf.sh swissecho
       # Entfernen darf nichts liegen lassen.
-      - run: sudo apt-get remove -y swissecho && test -z "$(find /usr -ipath '*swissecho*' -not -path '/usr/share/doc/*' 2>/dev/null)"
+      - run: |
+          dpkg -L swissecho | while read -r path; do [ -f "$path" ] && echo "$path"; done > dateien.txt
+          test -s dateien.txt
+          sudo dpkg --remove swissecho
+          while read -r path; do [ ! -e "$path" ] || { echo "Liegt noch da: $path"; exit 1; }; done < dateien.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: deb, path: dist/*.deb, if-no-files-found: error }
 

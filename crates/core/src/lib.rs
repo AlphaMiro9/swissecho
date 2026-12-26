@@ -15,6 +15,7 @@ pub mod podcasts;
 pub mod programme;
 pub mod search;
 pub mod station;
+pub mod sync;
 pub mod taste;
 pub mod update;
 

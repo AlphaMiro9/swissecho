@@ -10,9 +10,9 @@ use std::collections::HashSet;
 
 const HISTORY: usize = 100;
 const RECENT: usize = 12;
-const STARTED: usize = 20;
+pub(crate) const STARTED: usize = 20;
 /// So viele gehörte Folgen bleiben gemerkt; der Posteingang reicht nur dreissig Tage zurück.
-const SEEN: usize = 1000;
+pub(crate) const SEEN: usize = 1000;
 /// Längster Name eines eigenen Senders.
 pub const NAME: usize = 80;
 /// Grösser ist keine Sicherung; mehr zu lesen füllte nur den Speicher.

@@ -38,9 +38,10 @@ fun TimeBar(
     bubble: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    /** Meldet das Ziehen; auch ein Griff von ausserhalb zeigt so die Blase. */
+    source: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val colors = MaterialTheme.colorScheme
-    val source = remember { MutableInteractionSource() }
     val dragged by source.collectIsDraggedAsState()
     val grow by animateFloatAsState(if (dragged) 1.2f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grow")
     val state = rememberSliderState()

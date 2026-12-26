@@ -6,6 +6,16 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
+import ch.swissecho.ui.LiveBar
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -120,6 +130,33 @@ class FlowTest {
             assertEquals("nach $millis ms", box.center.x, chosen.center.x, 3f)
         }
         rule.runOnUiThread { if (vm.playing || vm.buffering) vm.toggle() }
+    }
+
+    /** Live steht der Griff ganz rechts: Auch wer daneben oder auf «Live» ansetzt, spult zurück; Antippen führt zu Live. */
+    @Test
+    fun rewindStartsBesideTheBarAndOnLive() {
+        val sought = mutableListOf<Int>()
+        var shift by mutableIntStateOf(0)
+        rule.runOnUiThread {
+            rule.activity.setContentView(ComposeView(rule.activity).apply {
+                setContent { MaterialTheme { Box(Modifier.padding(top = 200.dp)) { LiveBar(600, shift, { sought += it; shift = it }) } } }
+            })
+        }
+        val bar = rule.onNodeWithContentDescription(text(R.string.timeline))
+        val edge = bar.fetchSemanticsNode().boundsInRoot
+        val pill = rule.onNodeWithText(text(R.string.live)).fetchSemanticsNode().boundsInRoot
+        val starts = listOf(edge.right - 10, edge.right + 1, (edge.right + pill.left) / 2, pill.left + 2, pill.center.x, pill.right - 2)
+        for (x in starts) {
+            sought.clear()
+            rule.runOnUiThread { shift = 0 }
+            rule.waitForIdle()
+            rule.onRoot().performTouchInput { swipe(Offset(x, edge.center.y), Offset(x - edge.width / 2, edge.center.y), 400) }
+            rule.waitForIdle()
+            assertEquals("ab $x: $sought", 1, sought.size)
+            assertTrue("ab $x: $sought", sought.single() in 230..330)
+        }
+        rule.onNodeWithText(text(R.string.live)).performClick()
+        assertEquals(0, sought.last())
     }
 
     /** Wegwischen räumt die Sender weg, schliesst aber nicht den Player; hochwischen holt sie zurück. */

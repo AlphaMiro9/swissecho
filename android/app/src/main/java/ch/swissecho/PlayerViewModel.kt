@@ -280,14 +280,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Kleiner Schritt wie bei den Folgen: 15 Sekunden zurück oder 30 vor; ein Sender kommt dabei höchstens bis Live. */
     fun skip(direction: Int) {
-        if (clip != null) {
-            jump(if (direction < 0) 15 else -30)
-            return
-        }
-        val list = context.ifEmpty { repository.suggested() }
-        val index = list.indexOfFirst { it.id == station?.id }
-        play(list[(index + direction).mod(list.size)], list)
+        val seconds = if (direction < 0) 15 else -30
+        if (clip != null) jump(seconds) else shiftTo((shift + seconds).coerceAtMost(available()))
     }
 
     /** Spielt [target] und öffnet den grossen Player. */

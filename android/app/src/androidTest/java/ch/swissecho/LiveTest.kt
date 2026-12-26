@@ -92,6 +92,12 @@ class LiveTest {
         await("zurückgespult") { vm.shift in 10..13 && vm.playing }
         main { vm.jump(-5) }
         await("vorgespult") { vm.shift in 5..9 && vm.playing }
+        // Die Knöpfe neben Pause: zurück, und vorwärts nie weiter als Live.
+        main { vm.skip(-1) }
+        await("Knopf zurück") { vm.shift in 12..25 && vm.playing }
+        main { vm.skip(1) }
+        await("Knopf vor") { vm.shift == 0 && vm.playing }
+        assertEquals(s.id, vm.station?.id)
         main { vm.toggle() }
     }
 

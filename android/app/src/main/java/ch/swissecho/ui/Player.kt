@@ -4,6 +4,7 @@ import ch.swissecho.settings
 import ch.swissecho.metered
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,7 +21,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -356,67 +360,98 @@ private fun ClipProgress(player: PlayerViewModel) {
     }
 }
 
-/** Zeitleiste des laufenden Senders: rechts Live, nach links so weit zurück, wie zugehört wurde. */
+/** So viele Sekunden lassen sich gerade zurückspulen, laufend nachgeführt. */
 @Composable
-private fun Timeline(player: PlayerViewModel) {
-    val colors = MaterialTheme.colorScheme
+private fun rewindable(player: PlayerViewModel): Int {
     var available by remember { mutableIntStateOf(player.available()) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(player) {
         while (true) {
             available = player.available()
-            now = System.currentTimeMillis()
             delay(500)
         }
     }
+    return available
+}
+
+/** Zeitleiste des laufenden Senders, darunter der Abstand zu Live und die Dauer der Aufnahme. */
+@Composable
+private fun Timeline(player: PlayerViewModel) {
+    LiveBar(rewindable(player), player.shift, player::shiftTo) {
+        val since = player.recordingSince
+        if (since > 0) {
+            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(since) {
+                while (true) {
+                    now = System.currentTimeMillis()
+                    delay(500)
+                }
+            }
+            val colors = MaterialTheme.colorScheme
+            Icon(painterResource(R.drawable.ic_record), null, Modifier.size(14.dp), tint = colors.error)
+            Text(clock(now - since), Modifier.padding(start = 6.dp), color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Rechts Live, nach links so weit zurück, wie zugehört wurde ([available] Sekunden). */
+@Composable
+internal fun LiveBar(available: Int, shift: Int, onShift: (Int) -> Unit, extra: @Composable () -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
     // Sekunden hinter Live, solange der Finger zieht.
     var dragged by remember { mutableStateOf<Float?>(null) }
     val range = available.coerceAtLeast(1).toFloat()
-    val behind = dragged ?: player.shift.toFloat()
+    val behind = dragged ?: shift.toFloat()
     val live = behind < 3
     // Beim Ziehen spürt man, wann man wieder live ist.
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(live) { if (live && dragged != null) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey) }
     val label = stringResource(R.string.timeline)
     val state = if (live) stringResource(R.string.live) else stringResource(R.string.behind_live, clock(behind.toLong() * 1000))
-    Column(Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(top = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val done = {
+        dragged?.let { onShift(it.roundToInt()) }
+        dragged = null
+    }
+    val source = remember { MutableInteractionSource() }
+    var width by remember { mutableIntStateOf(0) }
+    // Live steht der Griff ganz am Rand der Leiste. Wer ihn knapp verfehlt oder auf «Live» trifft, zieht ihn trotzdem.
+    val grab = Modifier.draggable(
+        rememberDraggableState { delta ->
+            if (width > 0) dragged = ((dragged ?: shift.toFloat()) - delta * range / width).coerceIn(0f, range)
+        },
+        Orientation.Horizontal, enabled = available >= 5, interactionSource = source, onDragStopped = { done() },
+    )
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Row(grab.padding(horizontal = SIDE), verticalAlignment = Alignment.CenterVertically) {
             TimeBar(
                 value = (range - behind) / range,
                 onChange = { dragged = range * (1f - it) },
-                onDone = {
-                    dragged?.let { player.shiftTo(it.roundToInt()) }
-                    dragged = null
-                },
+                onDone = done,
                 bubble = if (live) stringResource(R.string.live) else "−" + clock(behind.toLong() * 1000),
                 enabled = available >= 5,
-                modifier = Modifier.weight(1f).semantics {
+                modifier = Modifier.weight(1f).onSizeChanged { width = it.width }.semantics {
                     contentDescription = label
                     stateDescription = state
                 },
+                source = source,
             )
             Text(
                 stringResource(R.string.live), style = MaterialTheme.typography.labelLarge,
                 color = if (live) colors.onPrimary else colors.onSecondaryContainer,
                 modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(if (live) colors.primary else colors.secondaryContainer)
-                    .clickable(enabled = !live, onClick = player::goLive).padding(horizontal = 14.dp, vertical = 7.dp),
+                    .clickable(enabled = !live) { onShift(0) }.padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
-        Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).height(24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (live) "" else state,
                 Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, maxLines = 1,
             )
-            val since = player.recordingSince
-            if (since > 0) {
-                Icon(painterResource(R.drawable.ic_record), null, Modifier.size(14.dp), tint = colors.error)
-                Text(clock(now - since), Modifier.padding(start = 6.dp), color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
-            }
+            extra()
         }
     }
 }
 
-/** Eine grosse Fläche zum Starten und Anhalten; bei Folgen daneben Zurück- und Vorspulen. */
+/** Eine grosse Fläche zum Starten und Anhalten, daneben Zurück- und Vorspulen für kleine Schritte. */
 @Composable
 private fun Transport(player: PlayerViewModel) {
     val haptics = LocalHapticFeedback.current
@@ -428,16 +463,20 @@ private fun Transport(player: PlayerViewModel) {
     )
     Row(Modifier.fillMaxWidth().padding(horizontal = SIDE).padding(bottom = 14.dp).height(92.dp), horizontalArrangement = Arrangement.spacedBy(GAP)) {
         val side = Modifier.width(80.dp).fillMaxHeight()
-        if (player.clip != null) ShapeButton(
-            R.drawable.ic_rewind, stringResource(R.string.rewind), side, iconSize = 32, shape = groupShape(0, 3),
+        val episode = player.clip != null
+        val available = rewindable(player)
+        ShapeButton(
+            R.drawable.ic_rewind, stringResource(R.string.rewind), side, iconSize = 32,
+            enabled = episode || available >= 5 && player.shift < available, shape = groupShape(0, 3),
         ) { player.skip(-1) }
         ShapeButton(
             if (active) R.drawable.ic_pause else R.drawable.ic_play, stringResource(if (active) R.string.pause else R.string.play),
             Modifier.weight(1f).fillMaxHeight(),
             container = colors.primary, content = colors.onPrimary, iconSize = 48, shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
         ) { haptics.performHapticFeedback(HapticFeedbackType.VirtualKey); player.toggle() }
-        if (player.clip != null) ShapeButton(
-            R.drawable.ic_forward, stringResource(R.string.forward), side, iconSize = 32, shape = groupShape(2, 3),
+        ShapeButton(
+            R.drawable.ic_forward, stringResource(R.string.forward), side, iconSize = 32,
+            enabled = episode || player.shift > 0, shape = groupShape(2, 3),
         ) { player.skip(1) }
     }
 }

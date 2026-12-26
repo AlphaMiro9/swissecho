@@ -1,9 +1,12 @@
 pub mod alarm;
+pub mod capped;
 pub mod cast;
 pub mod charts;
 pub mod dsp;
 pub mod ear;
 pub mod favorites;
+pub mod feeds;
+pub mod map;
 pub mod places;
 pub mod playback;
 pub mod search;

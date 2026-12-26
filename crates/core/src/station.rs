@@ -100,3 +100,37 @@ impl Catalog {
         serde_json::from_str(json)
     }
 }
+/// Wörter, die in so vielen Namen stehen, dass sie nichts unterscheiden.
+const FILLER: [&str; 12] = ["radio", "fm", "the", "la", "le", "die", "der", "das", "swiss", "webradio", "music", "musique"];
+
+/// Kürzel für Sender ohne eigenes Logo: "Radio Bärner Schlagerwelt" wird "BS", "1000 Indie" wird "1000".
+pub fn initials(name: &str) -> String {
+    let all: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let mut words: Vec<&str> = all.iter().copied().filter(|w| !FILLER.contains(&w.to_lowercase().as_str())).collect();
+    if words.is_empty() {
+        words = all;
+    }
+    let Some(first) = words.first() else { return "♪".into() };
+    if first.chars().any(|c| c.is_ascii_digit()) {
+        return first.chars().take(4).collect::<String>().to_uppercase();
+    }
+    // Kurze Eigennamen in Grossbuchstaben ("KFM") sind selbst schon das Kürzel.
+    if (2..=4).contains(&first.chars().count()) && first.chars().all(char::is_uppercase) {
+        return (*first).into();
+    }
+    words.iter().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initials_are_short_and_never_empty() {
+        for (name, short) in
+            [("Radio Bärner Schlagerwelt", "BS"), ("1000 Indie", "1000"), ("KFM Radio", "KFM"), ("Radio", "R"), ("***", "♪")]
+        {
+            assert_eq!(short, initials(name));
+        }
+    }
+}

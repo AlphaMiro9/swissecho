@@ -71,6 +71,18 @@ impl Application for Window {
         Task::none()
     }
 
+    /// Escape schliesst den grossen Player.
+    fn on_escape(&mut self) -> Task<Message> {
+        self.page.update(page::Message::Player(false));
+        Task::none()
+    }
+
+    /// Strg+F führt von überall ins Suchfeld.
+    fn on_search(&mut self) -> Task<Message> {
+        self.page.update(page::Message::Player(false));
+        cosmic::widget::text_input::focus(Page::search_field())
+    }
+
     fn view(&self) -> Element<'_, Message> {
         self.page.view().map(Message::Page)
     }

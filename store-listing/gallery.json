@@ -4,27 +4,54 @@
     {
       "feature": "stations",
       "raw": "phone/01-stations.png",
-      "layout": "big"
+      "layout": "big tilt poster left",
+      "layers": [
+        {
+          "src": "assets/logo.svg",
+          "class": "logo"
+        }
+      ]
     },
     {
       "feature": "player",
       "raw": "phone/02-player.png",
-      "layout": "big"
+      "layout": "hang 3d",
+      "callouts": [
+        {
+          "x": 30,
+          "y": 1225,
+          "w": 1020,
+          "h": 220,
+          "mag": 1.24,
+          "radius": 64,
+          "dy": 14,
+          "role": "lupe"
+        }
+      ]
     },
     {
       "feature": "podcasts",
-      "raw": "phone/03-podcasts.png",
-      "layout": "big"
+      "layout": "duo 3d",
+      "devices": [
+        {
+          "raw": "phone/03-podcasts.png",
+          "role": "primary"
+        },
+        {
+          "raw": "phone/03-inbox.png",
+          "role": "secondary"
+        }
+      ]
     },
     {
       "feature": "map",
       "raw": "phone/04-map.png",
-      "layout": "big"
+      "layout": "hang 3d"
     },
     {
       "feature": "home",
       "raw": "phone/05-home.png",
-      "layout": "big"
+      "layout": "big tilt poster right"
     }
   ]
 }

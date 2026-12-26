@@ -1,23 +1,23 @@
 {
   "$schema": "https://unpkg.com/screenshot-studio/studio/schemas/copy.schema.json",
   "stations": {
-    "title": "Every Swiss radio.\n*One app.*",
-    "body": "Over 500 stations, just tap and listen."
+    "title": "Every\nSwiss\n*radio.*",
+    "body": "Over 500 stations. Tap, listen."
   },
   "player": {
     "title": "Missed it?\n*Rewind.*",
     "body": "Up to 30 minutes, right in the live show."
   },
   "podcasts": {
-    "title": "Podcasts with\n*an inbox*",
-    "body": "New episodes you follow, all in one place."
+    "title": "Podcasts\n*you follow.*",
+    "body": "Every new episode in one inbox."
   },
   "map": {
-    "title": "Radio from\n*your region*",
-    "body": "Every station on the map of Switzerland."
+    "title": "Geneva\nto *Chur.*",
+    "body": "Radio from every region, on the map."
   },
   "home": {
-    "title": "Your radio.\n*No account.*",
-    "body": "No ads, no tracking."
+    "title": "Simply\n*radio.*",
+    "body": "No account, no ads, no tracking."
   }
 }

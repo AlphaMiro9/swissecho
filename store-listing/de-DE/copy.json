@@ -1,23 +1,23 @@
 {
   "$schema": "https://unpkg.com/screenshot-studio/studio/schemas/copy.schema.json",
   "stations": {
-    "title": "Alle Schweizer\nRadios. *Eine App.*",
-    "body": "Über 500 Sender, antippen und hören."
+    "title": "Alle\nSchweizer\n*Radios.*",
+    "body": "Über 500 Sender. Antippen, hören."
   },
   "player": {
     "title": "Verpasst?\n*Spul zurück.*",
-    "body": "Bis zu 30 Minuten, mitten im Programm."
+    "body": "Bis zu 30 Minuten im laufenden Programm."
   },
   "podcasts": {
-    "title": "Podcasts mit\n*Posteingang*",
-    "body": "Neue Folgen deiner Abos, alle an einem Ort."
+    "title": "Podcasts\n*im Abo.*",
+    "body": "Alle neuen Folgen im Posteingang."
   },
   "map": {
-    "title": "Radio aus\n*deiner Region*",
-    "body": "Alle Sender auf der Schweizer Karte."
+    "title": "Von Genf\nbis *Chur.*",
+    "body": "Radios aus allen Regionen, auf der Karte."
   },
   "home": {
-    "title": "Dein Radio.\n*Ohne Konto.*",
-    "body": "Keine Werbung, kein Tracking."
+    "title": "Einfach\n*Radio.*",
+    "body": "Kein Konto, keine Werbung, kein Tracking."
   }
 }

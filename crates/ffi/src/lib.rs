@@ -268,6 +268,12 @@ pub fn matching(names: Vec<String>, query: String) -> Vec<u32> {
     core::matching(&names, &query).into_iter().map(|i| i as u32).collect()
 }
 
+/// Text eines QR-Codes in einem Graustufenbild der Kamera.
+#[uniffi::export]
+pub fn read_code(luma: Vec<u8>, width: u32, height: u32, stride: u32) -> Option<String> {
+    core::qr::read(&luma, width as usize, height as usize, stride as usize)
+}
+
 /// Ist der heruntergeladene Katalog mit unserem Schlüssel signiert?
 #[uniffi::export]
 pub fn verify_catalog(data: Vec<u8>, signature: String, public_key: String) -> bool {

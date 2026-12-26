@@ -250,7 +250,11 @@
     <string name="sync_parted">L\'autre appareil s\'est déconnecté</string>
     <string name="sync_foreign">Mets SwissEcho à jour sur les deux appareils</string>
     <string name="connect_computer">Connecter l\'ordinateur</string>
-    <string name="connect_steps">Ouvre SwissEcho sur l\'ordinateur, choisis «Connecter le téléphone» dans les réglages et scanne le code avec l\'appareil photo. SwissEcho pour Linux et Windows se trouve sur github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_steps">Ouvre SwissEcho sur l\'ordinateur, choisis «Connecter le téléphone» dans les réglages et scanne le code. SwissEcho pour Linux et Windows se trouve sur github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_scan">Scanner le code</string>
+    <string name="connect_blocked">SwissEcho n\'a pas accès à l\'appareil photo. Autorise-le dans les réglages d\'Android ou colle le lien.</string>
+    <string name="connect_wrong">Ce n\'est pas un code de SwissEcho.</string>
+    <string name="connect_no_camera">L\'appareil photo n\'est pas disponible pour le moment.</string>
     <string name="connect_paste">Ou colle le lien</string>
     <string name="connect_confirm">Ne connecte que si tu vois ce code en ce moment sur ton propre ordinateur.</string>
     <string name="connect_lan">Android va demander l\'accès aux appareils à proximité. Avec cette autorisation, les deux se trouvent en Wi-Fi. Sans elle, cela ne marche que par Internet.</string>

@@ -18,6 +18,7 @@ import ch.swissecho.streamAddress
 import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.text.format.DateUtils
@@ -447,6 +448,11 @@ private fun allow(context: Context) {
     context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
 }
 
+/** Öffnet die Seite von Android mit allen Erlaubnissen der App. */
+private fun openDetails(context: Context) {
+    context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+}
+
 /** Öffnet den Browser; ohne einen sagt die App es, statt abzustürzen. */
 private fun browse(context: Context, link: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
@@ -623,7 +629,7 @@ private fun Peers() {
     }
 }
 
-/** Mit dem Computer verbinden. [link] kommt vom QR-Code; ohne ihn steht hier, wie man dazu kommt. */
+/** Mit dem Computer verbinden. [link] kommt von ausserhalb der App; ohne ihn liest die Kamera hier den Code. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ConnectSheet(link: String, close: () -> Unit) {
@@ -633,7 +639,12 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
     val view = devices.view
     var pasted by rememberSaveable { mutableStateOf("") }
     var started by rememberSaveable { mutableStateOf(false) }
-    val target = link.ifEmpty { pasted.trim() }
+    // Der Link, der gerade gilt; übersteht auch die Fragen von Android.
+    var target by rememberSaveable { mutableStateOf(link) }
+    val typed = link.ifEmpty { pasted.trim() }
+    val camera = remember { link.isEmpty() && context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    var scanning by rememberSaveable { mutableStateOf(camera && mayUseCamera(context)) }
+    var blocked by rememberSaveable { mutableStateOf(false) }
     val before = remember { devices.view.devices.map { it.id } }
     val new = view.devices.firstOrNull { it.id !in before || started && it.synced > 0 && !view.busy && view.trouble == null }
     val welcome = new?.let { stringResource(R.string.connected, it.name) }
@@ -648,6 +659,21 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
     }
     // Wer ablehnt, verbindet sich trotzdem: über das Internet.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { join() }
+    fun connect(to: String) {
+        target = to
+        if (devices.needsPermission) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) else join()
+    }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scanning = granted
+        blocked = !granted
+    }
+    // Zurück aus den Einstellungen von Android gilt vielleicht etwas anderes.
+    LifecycleResumeEffect(Unit) {
+        val may = mayUseCamera(context)
+        if (blocked && may) scanning = true
+        if (may) blocked = false else scanning = false
+        onPauseOrDispose {}
+    }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
@@ -655,7 +681,18 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
         ) {
             Text(stringResource(R.string.connect_computer), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(if (link.isEmpty()) R.string.connect_steps else R.string.connect_confirm), style = MaterialTheme.typography.bodyLarge)
-            if (link.isEmpty()) OutlinedTextField(
+            if (scanning) Scanner {
+                // Jeder Code gilt nur einmal: Klappt es nicht, braucht es einen neuen und darum einen neuen Anlauf.
+                scanning = false
+                connect(it)
+            }
+            if (blocked) Text(stringResource(R.string.connect_blocked), style = MaterialTheme.typography.bodyLarge)
+            if (camera && !scanning && !view.busy && typed.isEmpty()) Button(
+                // Wer eben Nein gesagt hat, soll nicht dieselbe Frage noch einmal bekommen.
+                { if (blocked) openDetails(context) else askCamera.launch(Manifest.permission.CAMERA) },
+                ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(56.dp),
+            ) { Text(stringResource(R.string.connect_scan)) }
+            if (link.isEmpty() && !view.busy) OutlinedTextField(
                 pasted, { pasted = it.take(1000) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.connect_paste)) },
                 singleLine = true, shape = RoundedCornerShape(20.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
@@ -664,9 +701,9 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
                 Text(stringResource(R.string.connect_lan), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             view.trouble?.takeIf { started }?.let { Text(stringResource(words(it)), color = colors.error, style = MaterialTheme.typography.bodyLarge) }
-            Button(
-                { if (devices.needsPermission) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) else join() }, ButtonDefaults.shapes(),
-                Modifier.fillMaxWidth().height(56.dp), enabled = target.startsWith(CONNECT_LINK) && !view.busy,
+            if (typed.isNotEmpty() || view.busy || !camera) Button(
+                { connect(typed) }, ButtonDefaults.shapes(),
+                Modifier.fillMaxWidth().height(56.dp), enabled = typed.startsWith(CONNECT_LINK) && !view.busy,
             ) { Text(stringResource(if (view.busy) R.string.syncing else R.string.connect_go)) }
         }
     }

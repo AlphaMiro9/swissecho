@@ -14,7 +14,7 @@ lto = true
 codegen-units = 1
 
 # Für die Android-Bibliothek: Der Abgleich bringt viele Bausteine mit, bei denen klein mehr zählt als schnell.
-# Nur die Klanganalyse rechnet dauernd.
+# Nur die Klanganalyse und der Scanner rechnen dauernd.
 [profile.android]
 inherits = "release"
 # Gradle kürzt nur, wenn genau sein eigenes NDK da ist.
@@ -24,4 +24,8 @@ strip = true
 opt-level = "z"
 
 [profile.android.package.rustfft]
+opt-level = 3
+
+# Liest jedes Kamerabild, solange der Scanner offen ist.
+[profile.android.package.rxing]
 opt-level = 3

@@ -13,6 +13,7 @@ pub mod places;
 pub mod playback;
 pub mod podcasts;
 pub mod programme;
+pub mod qr;
 pub mod search;
 pub mod station;
 pub mod sync;

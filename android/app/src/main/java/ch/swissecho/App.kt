@@ -1,5 +1,10 @@
 package ch.swissecho
 
+import android.content.pm.PackageManager
+import androidx.camera.camera2.Camera2Config
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraXConfig
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -30,7 +35,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 
-open class App : Application() {
+open class App : Application(), CameraXConfig.Provider {
     val settings by lazy { Settings(this) }
     val whereabouts by lazy { Whereabouts(this) }
     val downloads by lazy { Downloads(this, settings) }
@@ -54,6 +59,12 @@ open class App : Application() {
         }
         ContextCompat.registerReceiver(this, unlocking, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
+
+    /** Für den QR-Code genügt die Kamera hinten; die andern gar nicht erst zu suchen, öffnet sie schneller. */
+    @SuppressLint("UnsupportedChromeOsCameraSystemFeature") // Ohne Kamera hinten gilt jede andere.
+    override fun getCameraXConfig(): CameraXConfig = CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig()).apply {
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)) setAvailableCamerasLimiter(CameraSelector.DEFAULT_BACK_CAMERA)
+    }.build()
 
     private fun warm() {
         Podcasts.remember(this)

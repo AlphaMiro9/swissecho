@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Erst beim Verbinden mit dem Computer gefragt; ohne sie geht der Abgleich nur über das Internet. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Nur für den QR-Code am Computer und erst dann gefragt; ohne Kamera bleibt der Link. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Nur ungefähr und nur auf Wunsch, für «In deiner Nähe». -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Exakte Alarme für den Radiowecker. -->
@@ -43,7 +46,7 @@
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- Der QR-Code am Computer, gelesen mit der Kamera-App. -->
+            <!-- Der QR-Code am Computer, falls ihn jemand mit der Kamera-App liest. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

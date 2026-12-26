@@ -250,7 +250,11 @@
     <string name="sync_parted">Das andere Gerät hat die Verbindung getrennt</string>
     <string name="sync_foreign">Aktualisiere SwissEcho auf beiden Geräten</string>
     <string name="connect_computer">Computer verbinden</string>
-    <string name="connect_steps">Öffne SwissEcho am Computer, wähle in den Einstellungen «Handy verbinden» und scanne den Code mit der Kamera. SwissEcho für Linux und Windows gibt es auf github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_steps">Öffne SwissEcho am Computer, wähle in den Einstellungen «Handy verbinden» und scanne den Code. SwissEcho für Linux und Windows gibt es auf github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_scan">Code scannen</string>
+    <string name="connect_blocked">SwissEcho darf die Kamera nicht benutzen. Erlaube sie in den Einstellungen von Android, oder füge den Link ein.</string>
+    <string name="connect_wrong">Das ist kein Code von SwissEcho.</string>
+    <string name="connect_no_camera">Die Kamera ist gerade nicht verfügbar.</string>
     <string name="connect_paste">Oder den Link einfügen</string>
     <string name="connect_confirm">Verbinde nur, wenn du diesen Code gerade an deinem eigenen Computer siehst.</string>
     <string name="connect_lan">Android fragt gleich nach Geräten in der Nähe. Mit dieser Erlaubnis finden sich beide im WLAN. Ohne sie klappt es nur über das Internet.</string>

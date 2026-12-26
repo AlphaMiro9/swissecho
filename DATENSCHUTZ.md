@@ -50,6 +50,7 @@ Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich
 - **Mitteilungen:** Bedienung in der Benachrichtigung, Wecker, neue Podcast-Folgen
 - **Wecker und Start nach Neustart:** Radiowecker
 - **Ungefährer Standort (freiwillig):** Sender in deiner Nähe
+- **Kamera (freiwillig):** den QR-Code am Computer lesen. Das Bild wird nur auf dem Handy ausgewertet und nie gespeichert
 - **Geräte in der Nähe (freiwillig, ab Android 17):** den verbundenen Computer im WLAN finden
 
 ## Löschen

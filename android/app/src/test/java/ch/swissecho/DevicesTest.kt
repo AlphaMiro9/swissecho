@@ -1,8 +1,11 @@
 package ch.swissecho
 
+import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import ch.swissecho.playback.CLIP
 import org.json.JSONArray
 import org.json.JSONObject
@@ -81,5 +84,27 @@ class DevicesTest {
         rule.runOnUiThread { app.devices.invitation = null }
         rule.onNodeWithText(rule.activity.getString(R.string.connect_confirm)).assertDoesNotExist()
         assertNull(app.devices.invitation)
+    }
+
+    /** Mit Kamera ist der Scanner der erste Weg, ohne sie bleibt der Link. */
+    @Test
+    fun scanningComesFirstWhereThereIsACamera() {
+        fun button(id: Int) = rule.onNodeWithText(rule.activity.getString(id))
+        val features = org.robolectric.Shadows.shadowOf(rule.activity.packageManager)
+        rule.runOnUiThread { app.settings.onboarded = true }
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
+        rule.runOnUiThread { app.devices.invitation = "" }
+        button(R.string.connect_scan).assertDoesNotExist()
+        button(R.string.connect_go).assertIsNotEnabled()
+        rule.runOnUiThread { app.devices.invitation = null }
+        rule.waitForIdle()
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        rule.runOnUiThread { app.devices.invitation = "" }
+        button(R.string.connect_scan).assertIsEnabled()
+        // Wer lieber den Link einfügt, sieht nur noch diesen Weg.
+        button(R.string.connect_paste).performTextInput(CONNECT_LINK + "1/abc/def")
+        button(R.string.connect_scan).assertDoesNotExist()
+        button(R.string.connect_go).assertIsEnabled()
+        rule.runOnUiThread { app.devices.invitation = null }
     }
 }

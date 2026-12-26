@@ -263,3 +263,38 @@ fn the_relay_is_enough() {
     phone.service.join(&link.join("/"));
     phone.until("über das Relay", |l| l.is_favorite("vom Computer"));
 }
+
+/// Mit der echten App: Der Test druckt den Link und wartet, bis das Handy verbunden ist.
+/// `adb shell am start -a android.intent.action.VIEW -d <Link>`, dann dort «Verbinden». Danach am Handy
+/// SRF 2 Kultur zu den Favoriten nehmen.
+#[test]
+#[ignore = "braucht ein Handy"]
+fn real_phone() {
+    let real = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let pc = device(1, 0);
+    let skew = real - pc.app.now();
+    let app = Arc::new(App { book: Mutex::new((Ledger::new(1), Library::default())), skew, view: Mutex::default() });
+    let pc = start(pc.file.with_extension("handy"), app);
+    let catalog = include_str!("../../../android/app/src/main/assets/catalog.json");
+    let catalog = swissecho_core::Catalog::from_json(catalog).unwrap();
+    let id = |name: &str| catalog.stations.iter().find(|s| s.name == name).unwrap().id.clone();
+    let (mine, theirs) = (id("Radio Swiss Jazz"), id("Radio SRF 2 Kultur"));
+    pc.like(&mine);
+    println!("LINK {}", pc.link());
+    let patient = |what: &str, test: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !test() {
+            assert!(start.elapsed() < Duration::from_secs(300), "{what}: {:?}", pc.service.view());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("{what}: {:.1} s", start.elapsed().as_secs_f32());
+    };
+    patient("verbunden", &|| pc.service.view().devices.iter().any(|d| d.synced > 0));
+    println!("{:?}", pc.app.book.lock().unwrap().1.shared().groups);
+    patient("Favorit vom Handy", &|| pc.app.book.lock().unwrap().1.is_favorite(&theirs));
+    pc.like(&theirs);
+    pc.service.touch(true);
+    println!("Favorit wieder entfernt");
+    std::thread::sleep(Duration::from_secs(20));
+    println!("{:?}", pc.service.view());
+}

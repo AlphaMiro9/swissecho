@@ -60,8 +60,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** Sprachbefehl "spiele … auf SwissEcho". */
+    /** Sprachbefehl "spiele … auf SwissEcho" oder der QR-Code des Computers. */
     private fun handle(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            devices.invitation = intent.dataString?.takeIf { it.startsWith(CONNECT_LINK) }
+            return
+        }
         if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         intent.getStringExtra(SearchManager.QUERY)?.let(player::playSearch)
     }

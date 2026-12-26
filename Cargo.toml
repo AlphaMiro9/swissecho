@@ -12,3 +12,14 @@ serde_json = "1"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# Für die Android-Bibliothek: Der Abgleich bringt viele Bausteine mit, bei denen klein mehr zählt als schnell.
+# Nur die Klanganalyse rechnet dauernd.
+[profile.android]
+inherits = "release"
+
+[profile.android.package."*"]
+opt-level = "z"
+
+[profile.android.package.rustfft]
+opt-level = 3

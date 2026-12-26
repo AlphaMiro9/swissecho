@@ -12,3 +12,4 @@ android/keystore.properties
 android/.kotlin/
 .env
 .sysroot/
+dist/

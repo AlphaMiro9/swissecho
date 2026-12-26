@@ -100,6 +100,7 @@ import ch.swissecho.PlayerViewModel
 import ch.swissecho.R
 import ch.swissecho.Repository
 import ch.swissecho.Settings
+import ch.swissecho.devices
 import ch.swissecho.repository
 import ch.swissecho.settings
 import ch.swissecho.visuals.AudioFrame
@@ -222,6 +223,8 @@ fun SwissEchoApp(player: PlayerViewModel) {
                     player.alarming, Modifier.align(Alignment.TopCenter),
                     enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
                 ) { AlarmBanner(player) }
+                val devices = context.devices
+                devices.invitation?.let { ConnectSheet(it) { devices.invitation = null } }
             }
         }
     }

@@ -193,6 +193,8 @@ pub enum Message {
     Type(Field, String),
     AddOwn,
     TryOwn,
+    /// Die neuste Version auf GitHub zeigen.
+    Release,
     Suggest,
     Doomed(Doom),
     Set(Change),
@@ -1220,6 +1222,7 @@ impl State {
                     return self.play(library::custom(name, &url));
                 }
             }
+            Message::Release => return vec![Action::Open("https://github.com/AlphaMiro9/swissecho/releases/latest".into())],
             Message::Suggest => {
                 let url = self.stream().unwrap_or_default();
                 let name = self.name.trim();

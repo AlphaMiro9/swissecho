@@ -246,4 +246,12 @@
     <string name="sync_code">This code is no longer valid. Show a new one on the computer.</string>
     <string name="sync_parted">The other device has disconnected</string>
     <string name="sync_foreign">Update SwissEcho on both devices</string>
+    <string name="connect_computer">Connect computer</string>
+    <string name="connect_steps">Open SwissEcho on the computer, choose “Connect phone” in the settings and scan the code with the camera. SwissEcho for Linux and Windows is available at github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_paste">Or paste the link</string>
+    <string name="connect_confirm">Only connect if you see this code on your own computer right now.</string>
+    <string name="connect_lan">Android will ask about nearby devices. With this permission, both find each other on Wi-Fi. Without it, syncing only works over the internet.</string>
+    <string name="connect_go">Connect</string>
+    <string name="new_version">Version %1$s is here</string>
+    <string name="new_version_text">View and download on GitHub</string>
 </resources>

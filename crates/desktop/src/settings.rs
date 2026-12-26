@@ -48,6 +48,10 @@ impl State {
         let space = theme::spacing();
         let back = button::icon(sign(icons::ARROW_BACK)).name(t.back).on_press(Message::Go(Tab::Home));
         let head = row::with_capacity(2).push(back).push(text::title2(t.settings)).spacing(space.space_xxs).align_y(Alignment::Center);
+        let mut about = section().title(t.about);
+        if let Some(new) = self.catalog.newer(env!("CARGO_PKG_VERSION")) {
+            about = about.add(entry(icons::SAVE, fill(t.new_version, &[new]), t.new_version_text.into(), Message::Release));
+        }
         column::with_capacity(9)
             .push(head)
             .push(self.alarm_card())
@@ -62,7 +66,7 @@ impl State {
                     .add(entry(icons::SAVE, t.export_, t.backup_text.into(), Message::Export))
                     .add(entry(icons::RESTORE, t.import_, String::new(), Message::Import)),
             )
-            .push(section().title(t.about).add(entry(icons::SHUFFLE, t.run_setup, String::new(), Message::Set(Change::Onboarded(false)))).add(
+            .push(about.add(entry(icons::SHUFFLE, t.run_setup, String::new(), Message::Set(Change::Onboarded(false)))).add(
                 item::builder("SwissEcho").icon(glyph(icons::INFO, 20)).description(format!("{}\n{}", fill(t.about_text, &[env!("CARGO_PKG_VERSION")]), t.map_credit)).control(widget::space::horizontal().width(0)),
             ))
             .spacing(space.space_m)

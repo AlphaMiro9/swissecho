@@ -1,0 +1,78 @@
+# Baut die Pakete für Linux und Windows und probiert jedes aus: einrichten, starten, entfernen.
+# Läuft bei jeder Version (release.yml) und auf Wunsch.
+name: Pakete Computer
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [desktop]
+permissions:
+  contents: read
+jobs:
+  # Das Paket soll mit den Bibliotheken von Ubuntu und Pop!_OS 24.04 laufen.
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - if: github.ref_type == 'tag'
+        run: grep -q "^version = \"${GITHUB_REF_NAME#v}\"" crates/desktop/Cargo.toml
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev dpkg-dev weston
+      - run: rustup toolchain install
+      - run: tools/paket.sh
+      - run: sudo apt-get install -y ./dist/*.deb && dbus-run-session tools/probelauf.sh swissecho
+      # Entfernen darf nichts liegen lassen.
+      - run: sudo apt-get remove -y swissecho && test -z "$(find /usr -ipath '*swissecho*' -not -path '/usr/share/doc/*' 2>/dev/null)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: deb, path: dist/*.deb, if-no-files-found: error }
+
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder weston
+      - run: flatpak remote-add --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - run: flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --repo=../lager ../bau paket/ch.swissecho.SwissEcho.yml
+      - run: |
+          mkdir dist
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/desktop/Cargo.toml | head -1)
+          flatpak build-bundle ../lager "dist/SwissEcho-$version-Linux.flatpak" ch.swissecho.SwissEcho --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - run: flatpak install --user -y dist/*.flatpak && dbus-run-session tools/probelauf.sh flatpak run ch.swissecho.SwissEcho
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: flatpak, path: dist/*.flatpak, if-no-files-found: error }
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: rustup toolchain install
+      - run: cargo build --release -p swissecho-desktop --locked
+      - shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --version 6.7.0 -y --no-progress }
+          $version = (Select-String '^version = "(.*)"' crates/desktop/Cargo.toml).Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" paket/windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+      # Einrichten, starten, darüber aktualisieren und entfernen, wie es ein Nutzer täte.
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item dist/*.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\SwissEcho"
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          foreach ($time in 1, 2) {
+            $done = Start-Process $setup $quiet -Wait -PassThru
+            if ($done.ExitCode -or !(Test-Path "$app\swissecho.exe")) { throw "Einrichten $time gescheitert" }
+            $run = Start-Process "$app\swissecho.exe" -PassThru
+            Start-Sleep 15
+            if ($run.HasExited) { throw "SwissEcho hat sich beendet: $($run.ExitCode)" }
+          }
+          Start-Process "$app\unins000.exe" $quiet -Wait
+          Start-Sleep 5
+          if (Test-Path "$app\swissecho.exe") { throw 'Nach dem Entfernen liegt die App noch da' }
+          if (Get-Process swissecho -ErrorAction SilentlyContinue) { throw 'Die App läuft nach dem Entfernen weiter' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: windows, path: dist/*.exe, if-no-files-found: error }

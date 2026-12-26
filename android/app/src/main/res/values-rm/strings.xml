@@ -245,4 +245,12 @@
     <string name="sync_code">Quest code na vala betg pli. Mussa in nov sin il computer.</string>
     <string name="sync_parted">L\'auter apparat ha separà la colliaziun</string>
     <string name="sync_foreign">Actualisescha SwissEcho sin omadus apparats</string>
+    <string name="connect_computer">Colliar il computer</string>
+    <string name="connect_steps">Avra SwissEcho sin il computer, tscherna «Colliar il telefonin» en ils parameters e scannescha il code cun la camera. SwissEcho per Linux e Windows chattas ti sin github.com/AlphaMiro9/swissecho.</string>
+    <string name="connect_paste">U encolla la colliaziun</string>
+    <string name="connect_confirm">Collia mo, sche ti vesas quest code gist ussa sin tes agen computer.</string>
+    <string name="connect_lan">Android dumonda gist per apparats en la vischinanza. Cun questa lubientscha sa chattan omadus en il WLAN. Senza ella va quai mo sur l\'internet.</string>
+    <string name="connect_go">Colliar</string>
+    <string name="new_version">La versiun %1$s è qua</string>
+    <string name="new_version_text">Guardar e chargiar giu sin GitHub</string>
 </resources>

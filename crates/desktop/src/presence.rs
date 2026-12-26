@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use crate::state::State;
 use crate::texts::Texts;
 
-/// Was das System wissen muss.
+/// Was das System wissen muss. Windows regelt die Lautstärke selbst, die Leiste dort kennt darum weniger Befehle.
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Clone)]
 pub struct Face {
     pub texts: &'static Texts,
@@ -32,6 +33,7 @@ pub struct Now {
 }
 
 /// Was jemand ausserhalb des Fensters drückt.
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
     /// Das Fenster zeigen. Unter Wayland darf es nur mit einer Erlaubnis nach vorn.

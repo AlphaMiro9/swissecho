@@ -242,6 +242,34 @@ open class ScreensTest {
         shot("16-einstellungen-sender")
     }
 
+    /** Der Abgleich mit dem Computer, ohne dass wirklich einer da ist. */
+    @Test
+    fun devices() {
+        val devices = rule.activity.devices
+        fun show(view: uniffi.swissecho.SyncView) = rule.runOnUiThread {
+            val field = Devices::class.java.getDeclaredField("view\$delegate").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (field.get(devices) as androidx.compose.runtime.MutableState<Any?>).value = view
+        }
+        rule.runOnUiThread { rule.activity.settings.onboarded = true }
+        rule.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasContentDescription(text(R.string.settings)))
+        tab(R.string.settings)
+        rule.onNodeWithText(text(R.string.export_)).performScrollTo()
+        shot("18-geraete-keines")
+        val known = uniffi.swissecho.SyncDevice("a", "Computer im Arbeitszimmer unter dem Dach", 1_790_000_000_000)
+        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, null))
+        rule.onNodeWithText(text(R.string.export_)).performScrollTo()
+        shot("18-geraete")
+        rule.onNodeWithText(known.name).performTouchInput { longClick() }
+        shot("18-geraete-trennen")
+        rule.onNodeWithText(text(R.string.cancel)).performClick()
+        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, uniffi.swissecho.SyncTrouble.AWAY))
+        rule.runOnUiThread { devices.invitation = CONNECT_LINK + "1/a/b" }
+        shot("18-geraete-link")
+        rule.runOnUiThread { devices.invitation = "" }
+        shot("18-geraete-verbinden")
+    }
+
     /** Jeder siebte Sender mit seinem Icon. */
     @Test
     fun icons() {

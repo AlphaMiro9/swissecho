@@ -2,6 +2,9 @@ package ch.swissecho
 
 import java.net.URLEncoder
 
+/** Neuste Version zum Ansehen und Holen. */
+const val RELEASES = "https://github.com/AlphaMiro9/swissecho/releases/latest"
+
 private const val ISSUES = "https://github.com/AlphaMiro9/swissecho/issues/new"
 
 /** Vorausgefüllte Meldung auf GitHub; abgeschickt wird sie erst dort. Der Text hat das Format von curation.toml. */

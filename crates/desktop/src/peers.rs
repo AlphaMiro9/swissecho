@@ -226,6 +226,6 @@ impl State {
     /// Was beim Öffnen und Schliessen des QR-Codes zu tun ist.
     pub fn inviting(&self, before: Option<&Sheet>) -> Option<Action> {
         let [was, is] = [before, self.sheet.as_ref()].map(|sheet| sheet == Some(&Sheet::Connect));
-        (was != is).then(|| Action::Job(if is { Job::Invite } else { Job::EndInvite }))
+        (was != is).then_some(Action::Job(if is { Job::Invite } else { Job::EndInvite }))
     }
 }

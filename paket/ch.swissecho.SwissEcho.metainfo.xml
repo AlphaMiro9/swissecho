@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>ch.swissecho.SwissEcho</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>SwissEcho</name>
+  <summary>All Swiss radio stations and podcasts in one app</summary>
+  <summary xml:lang="de">Alle Schweizer Radios und Podcasts in einer App</summary>
+  <summary xml:lang="fr">Toutes les radios suisses et les podcasts dans une seule app</summary>
+  <summary xml:lang="it">Tutte le radio svizzere e i podcast in un’unica app</summary>
+  <summary xml:lang="rm">Tut ils radios svizzers e podcasts en ina app</summary>
+  <description>
+    <p>SwissEcho brings over 500 Swiss stations and podcasts to your computer. Rewind up to 30 minutes, record, search on the map and wake up to the radio. Connected to your phone, favourites, podcasts and started episodes are the same on both devices. No account, no ads, no tracking.</p>
+    <p xml:lang="de">SwissEcho bringt über 500 Schweizer Sender und Podcasts auf deinen Computer: antippen, hören. Du spulst bis zu 30 Minuten zurück, nimmst auf, suchst auf der Karte und lässt dich vom Radio wecken. Mit dem Handy verbunden sind Favoriten, Podcasts und angefangene Folgen auf beiden Geräten gleich. Ohne Konto, ohne Werbung, ohne Tracking.</p>
+    <p xml:lang="fr">SwissEcho apporte plus de 500 stations suisses et des podcasts sur ton ordinateur. Reviens jusqu’à 30 minutes en arrière, enregistre, cherche sur la carte et réveille-toi avec la radio. Connecté au téléphone, tu retrouves tes favoris, podcasts et épisodes commencés sur les deux appareils. Sans compte, sans publicité, sans suivi.</p>
+    <p xml:lang="it">SwissEcho porta oltre 500 stazioni svizzere e i podcast sul tuo computer. Torna indietro fino a 30 minuti, registra, cerca sulla mappa e svegliati con la radio. Collegato al telefono, ritrovi preferiti, podcast ed episodi iniziati su entrambi i dispositivi. Senza account, senza pubblicità, senza tracciamento.</p>
+    <p xml:lang="rm">SwissEcho porta passa 500 emetturs svizzers e podcasts sin tes computer. Va enavos fin a 30 minutas, registrescha, tschertga sin la charta e ta lascha svegliar dal radio. Collià cun il telefonin has ti ils favurits, podcasts ed episodas cumenzadas sin omadus apparats. Senza conto, senza reclama, senza tracking.</p>
+  </description>
+  <launchable type="desktop-id">ch.swissecho.SwissEcho.desktop</launchable>
+  <developer id="ch.swissecho">
+    <name>SwissEcho</name>
+  </developer>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/AlphaMiro9/swissecho/main/store-listing/computer/start.png</image>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/AlphaMiro9/swissecho/main/store-listing/computer/karte.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/AlphaMiro9/swissecho</url>
+  <url type="bugtracker">https://github.com/AlphaMiro9/swissecho/issues</url>
+  <provides>
+    <binary>swissecho</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="1.1.0" date="2026-12-26"/>
+  </releases>
+</component>

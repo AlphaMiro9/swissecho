@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: SwissEcho
+
+Files: *
+Copyright: 2026 SwissEcho
+License: GPL-3.0-or-later
+ SwissEcho ist freie Software unter der GNU General Public License, Version 3
+ oder neuer. Den vollen Text enthält /usr/share/common-licenses/GPL-3.
+ .
+ Namen und Logos der Sender gehören den jeweiligen Sendern.
+ .
+ Das Programm enthält unter anderem libcosmic von System76 (MPL-2.0).

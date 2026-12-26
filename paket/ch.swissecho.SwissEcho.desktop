@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=SwissEcho
+GenericName=Swiss radio and podcasts
+GenericName[de]=Schweizer Radio und Podcasts
+GenericName[fr]=Radio suisse et podcasts
+GenericName[it]=Radio svizzera e podcast
+GenericName[rm]=Radio svizzer e podcasts
+Comment=All Swiss radio stations and podcasts in one app
+Comment[de]=Alle Schweizer Radios und Podcasts in einer App
+Comment[fr]=Toutes les radios suisses et les podcasts dans une seule app
+Comment[it]=Tutte le radio svizzere e i podcast in un’unica app
+Comment[rm]=Tut ils radios svizzers e podcasts en ina app
+Exec=swissecho
+Icon=ch.swissecho.SwissEcho
+Terminal=false
+StartupNotify=true
+SingleMainWindow=true
+Categories=AudioVideo;Audio;Player;
+Keywords=Radio;Podcast;SRF;RTS;RSI;RTR;Schweiz;Suisse;Svizzera;Svizra;Switzerland;

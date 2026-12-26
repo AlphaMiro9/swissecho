@@ -58,4 +58,9 @@ fn main() {
         writeln!(icons, "#[allow(dead_code)]\npub const {}: &[u8] = {svg:?}.as_bytes();", name.to_uppercase()).unwrap();
     }
     std::fs::write(Path::new(&to).join("icons.rs"), icons).unwrap();
+
+    // Unter Windows trägt die Datei selbst ihr Symbol und ihre Version.
+    if cfg!(windows) {
+        winresource::WindowsResource::new().set_icon("icons/app.ico").compile().expect("Symbol der exe");
+    }
 }

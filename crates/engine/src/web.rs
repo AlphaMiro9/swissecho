@@ -115,7 +115,7 @@ mod tests {
     fn only_a_signed_newer_and_complete_list_is_accepted() {
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let key = SigningKey::from_bytes(&[7; 32]);
-        let list = |built: &str, count: usize| Catalog { built: built.into(), stations: vec![Station::default(); count] };
+        let list = |built: &str, count: usize| Catalog { built: built.into(), stations: vec![Station::default(); count], ..Catalog::default() };
         let now: Timestamp = "2026-12-26T12:00:00Z".parse().unwrap();
         let current = list("2026-12-20", 10);
         let check = |next: &Catalog, broken: bool| {

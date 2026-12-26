@@ -714,6 +714,17 @@ fn the_alarm_costs_no_data() {
     assert_eq!(Some(None), woken(&state.update(Message::Tick(Clock { metered: true, ..at(61) }))));
 }
 
+#[test]
+fn a_newer_version_is_mentioned_and_leads_to_the_download() {
+    let mut state = state("de");
+    state.update(Message::Go(Tab::Settings));
+    let label = crate::texts::fill(state.texts.new_version, &["99.0.0"]);
+    assert!(draw(state.view(), Size::new(360.0, 3000.0)).find(label.as_str()).is_err());
+    state.catalog.app = "99.0.0".into();
+    let done = click(&mut state, Size::new(360.0, 3000.0), &label);
+    assert!(matches!(&done[..], [Action::Open(link)] if link.ends_with("/releases/latest")));
+}
+
 fn away(level: f32, fixed: bool) -> Option<Remote> {
     Some(Remote { name: "Stube".into(), level, fixed })
 }
@@ -783,9 +794,11 @@ fn bilder() {
         state.update(Message::Move(ids[5].clone(), "Am Morgen".into()));
         state.update(Message::Move(ids[6].clone(), "Am Morgen".into()));
         state.library.settings.canton = "BE".into();
-        show(&mut state, "Persönlich mit ausgesprochen langem Titel der Sendung", 0);
+        // Für die Produktseite; sonst zeigen die Bilder absichtlich zu lange Titel.
+        let shop = look.starts_with("laden");
+        show(&mut state, if shop { "Jazz am Morgen" } else { "Persönlich mit ausgesprochen langem Titel der Sendung" }, 0);
         show(&mut state, "Rendez-vous", 5);
-        playing(&mut state, 3, "Ein ausgesprochen langer Titel, der auf keinem Bildschirm ganz Platz findet - Interpret");
+        playing(&mut state, 3, if shop { "Die Moldau - Bedřich Smetana" } else { "Ein ausgesprochen langer Titel, der auf keinem Bildschirm ganz Platz findet - Interpret" });
         state.now.behind = 75;
         for (i, id) in ids[..4].iter().enumerate() {
             state.taste.listen(Taste::Station, id, "", 40.0, Moment::new(20_000, 9 + 4 * i as u32, false));
@@ -793,14 +806,14 @@ fn bilder() {
         state.recordings = vec!["/Musik/SwissEcho/Radio Swiss Pop 2026-12-26 09.15.00.aac".into(), "/Musik/SwissEcho/SRF 3 2026-12-24 20.00.12.mp3".into()];
         let sheet = |state: &mut State, sheet| drop(state.update(Message::Open(sheet)));
         match look {
-            "start" => {}
+            "start" | "laden" => {}
             "kacheln" => drop(state.update(Message::Go(Tab::Discover))),
             "liste" => {
                 state.update(Message::Go(Tab::Discover));
                 state.library.settings.tiles = false;
             }
             "favoriten" => drop(state.update(Message::Go(Tab::Favorites))),
-            "karte" => drop(state.update(Message::Go(Tab::Map))),
+            "karte" | "ladenkarte" => drop(state.update(Message::Go(Tab::Map))),
             "kartensuche" => {
                 state.update(Message::Go(Tab::Map));
                 state.calm = true;
@@ -904,7 +917,7 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt", "laden", "ladenkarte"];
     // Mit BILDER="start,player" nur diese.
     let wish = std::env::var("BILDER").unwrap_or_default();
     let looks: Vec<_> = looks.into_iter().filter(|look| wish.is_empty() || wish.split(',').any(|w| w == *look)).collect();

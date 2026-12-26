@@ -163,7 +163,7 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 /// Schreibt neben das Ziel und tauscht dann aus; nur der eigene Nutzer darf lesen.
-fn keep(path: &Path, identity: &Identity) -> std::io::Result<()> {
+pub fn keep(path: &Path, what: &impl Serialize) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
@@ -174,7 +174,7 @@ fn keep(path: &Path, identity: &Identity) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(&part)?;
-    file.write_all(&serde_json::to_vec(identity)?)?;
+    file.write_all(&serde_json::to_vec(what)?)?;
     file.sync_all()?;
     drop(file);
     std::fs::rename(part, path)

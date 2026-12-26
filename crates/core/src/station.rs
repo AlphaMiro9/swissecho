@@ -76,6 +76,9 @@ pub struct Catalog {
     /// Datum des Katalog-Baus (JJJJ-MM-TT).
     pub built: String,
     pub stations: Vec<Station>,
+    /// Neuste veröffentlichte Version der App. Steht hier, damit die Frage danach keine eigene Anfrage braucht.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub app: String,
 }
 
 impl Station {
@@ -99,7 +102,14 @@ impl Catalog {
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json)
     }
+
+    /// Die neuste Version der App, falls sie neuer ist als [own].
+    pub fn newer(&self, own: &str) -> Option<&str> {
+        let numbers = |version: &str| version.split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
+        (numbers(&self.app)? > numbers(own)?).then_some(self.app.as_str())
+    }
 }
+
 /// Wörter, die in so vielen Namen stehen, dass sie nichts unterscheiden.
 const FILLER: [&str; 12] = ["radio", "fm", "the", "la", "le", "die", "der", "das", "swiss", "webradio", "music", "musique"];
 
@@ -124,6 +134,16 @@ pub fn initials(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_newer_versions_are_worth_a_word() {
+        let newer = |app: &str| Catalog { app: app.into(), ..Catalog::default() }.newer("1.9.0").map(str::to_owned);
+        assert_eq!(newer("1.10.0").as_deref(), Some("1.10.0"));
+        for old in ["1.9.0", "1.8.5", "", "neu", "2.x"] {
+            assert_eq!(newer(old), None, "{old}");
+        }
+        assert_eq!(Catalog::from_json(r#"{"built":"2026-12-26","stations":[]}"#).unwrap().app, "");
+    }
 
     #[test]
     fn initials_are_short_and_never_empty() {

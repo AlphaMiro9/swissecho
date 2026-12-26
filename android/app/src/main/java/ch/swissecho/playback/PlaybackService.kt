@@ -37,8 +37,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
-import androidx.media3.session.LibraryResult
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -54,6 +54,7 @@ import ch.swissecho.Quality
 import ch.swissecho.R
 import ch.swissecho.RadioWidget
 import ch.swissecho.Started
+import ch.swissecho.devices
 import ch.swissecho.downloads
 import ch.swissecho.learning
 import ch.swissecho.moment
@@ -336,6 +337,7 @@ class PlaybackService : MediaLibraryService() {
             }
             listen(player)
             val item = player.currentMediaItem
+            devices.playing(player.isPlaying, item?.mediaId?.startsWith(CLIP) == true)
             if (item != null && item.mediaId.startsWith(CLIP)) {
                 repository.lastClip = item.mediaId.removePrefix(CLIP)
                 RadioWidget.refresh(this@PlaybackService, null, player.playWhenReady, item.mediaMetadata.title?.toString())
@@ -512,6 +514,10 @@ class PlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(8000)
             .setReadTimeoutMs(10_000)
         network = NetworkWatch(this, handler, ::networkChanged)
+        // Die angehaltene Folge lief inzwischen am Computer weiter.
+        devices.onMoved = { id, position ->
+            session?.player?.takeIf { !it.isPlaying && it.currentMediaItem?.mediaId == id }?.seekTo(position)
+        }
         // Hier kommt jede Verbindung vorbei: App, Wecker, Widget, Kopfhörertaste und Auto.
         val guarded = ResolvingDataSource.Factory(http) { spec ->
             if (settings.wifiOnly && network.metered) throw MeteredException()
@@ -924,6 +930,8 @@ class PlaybackService : MediaLibraryService() {
         recorder.stop()
         if (awake.isHeld) awake.release()
         network.release()
+        devices.onMoved = null
+        devices.playing(false, false)
         tone?.release()
         ear.update(null, false, SystemClock.elapsedRealtime())
         learning.save()

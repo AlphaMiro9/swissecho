@@ -1,6 +1,6 @@
 [package]
 name = "swissecho-desktop"
-version = "0.4.0"
+version = "1.1.0"
 edition = "2024"
 license.workspace = true
 description = "Schweizer Radio für Linux und Windows"
@@ -50,6 +50,9 @@ git = "https://github.com/pop-os/libcosmic"
 rev = "ea55b4848667f4ade977f81b302cf72e6a99e9b4"
 default-features = false
 features = ["a11y", "multi-window", "rfd", "tokio", "wgpu", "winit"]
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies.iced_test]
 git = "https://github.com/pop-os/libcosmic"

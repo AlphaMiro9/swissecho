@@ -1,5 +1,6 @@
 package ch.swissecho.ui
 
+import androidx.annotation.StringRes
 import ch.swissecho.settings
 import ch.swissecho.metered
 import androidx.compose.ui.text.style.TextAlign
@@ -121,6 +122,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.reflect.KMutableProperty0
 import uniffi.swissecho.Station
 
 /** Seitenrand und Abstand innerhalb einer Knopfgruppe. */
@@ -149,7 +151,9 @@ fun PlayerScreen(
                 onDragEnd = {
                     onRelease(drag > size.height * 0.16f)
                     // Überall hochwischen genügt; ganz unten gehört die Geste dem System.
-                    if (drag == 0f && up > 48.dp.toPx()) settings.dialFolded = false
+                    if (drag == 0f && up > 48.dp.toPx()) {
+                        if (player.clip != null) settings.episodesFolded = false else settings.dialFolded = false
+                    }
                 },
                 onDragCancel = { onRelease(false) },
             ) { _, delta ->
@@ -193,7 +197,12 @@ fun PlayerScreen(
                 var guest by remember { mutableStateOf<Station?>(null) }
                 player.station?.let { playing -> if (playing != guest && dial.none { it.id == playing.id }) guest = playing }
                 val shown = remember(dial, guest) { withGuest(dial, guest?.takeIf { g -> dial.none { it.id == g.id } }, repository.favoriteStations().size) }
-                if (player.clip != null) MoreEpisodes(player, repository) else Foldable(settings) { Dial(shown, player) }
+                when {
+                    player.clip == null -> Foldable(settings::dialFolded, R.string.dial_show, R.string.dial_hide) { Dial(shown, player) }
+                    // Eine Aufnahme ohne angefangene Folgen hat nichts, was sich einklappen liesse.
+                    repository.started.isEmpty() -> Spacer(Modifier.height(176.dp))
+                    else -> Foldable(settings::episodesFolded, R.string.episodes_show, R.string.episodes_hide) { MoreEpisodes(player, repository) }
+                }
             }
         }
     }
@@ -560,11 +569,10 @@ private fun MoreEpisodes(player: PlayerViewModel, repository: Repository) {
         if (index > 0) state.scrollToItem(index)
     }
     var opening by remember { mutableStateOf(false) }
-    // Gleich hoch wie die Senderwahl, damit beim Wechsel nichts springt.
-    Column(Modifier.fillMaxWidth().height(158.dp)) {
-        if (list != null && list.isEmpty()) return@Column
+    // Mit dem Griff gleich hoch wie die Senderwahl, damit beim Wechsel nichts springt.
+    Column(Modifier.fillMaxWidth().height(148.dp)) {
         Text(
-            stringResource(R.string.more_episodes), Modifier.padding(start = SIDE, top = 6.dp, bottom = 8.dp).semantics { heading() },
+            stringResource(R.string.more_episodes), Modifier.padding(start = SIDE, bottom = 8.dp).semantics { heading() },
             color = colors.onSurface, style = MaterialTheme.typography.titleSmall,
         )
         LazyRow(Modifier.testTag("episodes"), state, contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -602,30 +610,30 @@ private fun MoreEpisodes(player: PlayerViewModel, repository: Repository) {
     }
 }
 
-/** Senderwahl mit Griff: nach unten wischen räumt sie weg, hochwischen oder antippen holt sie zurück. */
+/** Reihe mit Griff: nach unten wischen räumt sie weg, hochwischen oder antippen holt sie zurück. [folded] merkt es sich. */
 @Composable
-private fun Foldable(settings: Settings, content: @Composable () -> Unit) {
+private fun Foldable(folded: KMutableProperty0<Boolean>, @StringRes show: Int, @StringRes hide: Int, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     // 0 offen, 1 weggeräumt; folgt dem Finger.
-    val fold = remember { Animatable(if (settings.dialFolded) 1f else 0f) }
+    val fold = remember { Animatable(if (folded.get()) 1f else 0f) }
     var full by remember { mutableIntStateOf(1) }
     val visible by remember { derivedStateOf { fold.value < 1f } }
-    suspend fun settle() = fold.animateTo(if (settings.dialFolded) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow))
-    LaunchedEffect(settings.dialFolded) { settle() }
-    fun choose(folded: Boolean) {
-        if (settings.dialFolded != folded) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-        settings.dialFolded = folded
+    suspend fun settle() = fold.animateTo(if (folded.get()) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow))
+    LaunchedEffect(folded.get()) { settle() }
+    fun choose(away: Boolean) {
+        if (folded.get() != away) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        folded.set(away)
         scope.launch { settle() }
     }
-    val label = stringResource(if (settings.dialFolded) R.string.dial_show else R.string.dial_hide)
+    val label = stringResource(if (folded.get()) show else hide)
     Column(
         Modifier.fillMaxWidth().pointerInput(Unit) {
             detectVerticalDragGestures(
                 // Ein Viertel des Wegs genügt.
-                onDragEnd = { choose(fold.value > if (settings.dialFolded) 0.75f else 0.25f) },
-                onDragCancel = { choose(settings.dialFolded) },
+                onDragEnd = { choose(fold.value > if (folded.get()) 0.75f else 0.25f) },
+                onDragCancel = { choose(folded.get()) },
             ) { change, delta ->
                 change.consume()
                 scope.launch { fold.snapTo((fold.value + delta / full).coerceIn(0f, 1f)) }
@@ -634,7 +642,7 @@ private fun Foldable(settings: Settings, content: @Composable () -> Unit) {
     ) {
         Box(
             Modifier.fillMaxWidth().height(28.dp).testTag("fold")
-                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = label, role = Role.Button) { choose(!settings.dialFolded) }
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = label, role = Role.Button) { choose(!folded.get()) }
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(colors.onSurfaceVariant.copy(alpha = 0.6f))) }

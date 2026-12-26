@@ -212,6 +212,8 @@
     <string name="topic_history">Istorgia</string>
     <string name="topic_independent">Independents</string>
     <string name="more_episodes">Ulteriurs episodis</string>
+    <string name="episodes_hide">Zuppentar ils episodis</string>
+    <string name="episodes_show">Mussar ils episodis</string>
     <string name="topic_business">Economia</string>
     <string name="topic_health">Sanadad e fitness</string>
     <string name="topic_music">Musica</string>

@@ -1,5 +1,9 @@
+pub mod alarm;
 pub mod cast;
 pub mod dsp;
+pub mod ear;
+pub mod favorites;
+pub mod playback;
 pub mod search;
 pub mod station;
 pub mod taste;

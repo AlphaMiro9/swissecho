@@ -2,7 +2,7 @@ name: Prüfung Computer
 # Getrennt von ci.yml: Darauf wartet jede Android-Version, und ein Fehler unter Windows soll sie nicht aufhalten.
 on:
   push:
-    branches: [main]
+    branches: [main, desktop]
   pull_request:
 permissions:
   contents: read
@@ -20,7 +20,16 @@ jobs:
       - run: rustup toolchain install
       - run: cargo clippy -p swissecho -p swissecho-audio -p swissecho-engine --all-targets --locked -- -D warnings
       - run: cargo test -p swissecho -p swissecho-audio -p swissecho-engine --locked
+  # Eine exe zum Ausprobieren, ohne Paket und ohne Signatur. Sie entsteht auch, wenn eine Prüfung scheitert.
+  exe:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: rustup toolchain install
       - run: cargo build --release -p swissecho --locked
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: SwissEcho-Windows, path: target/release/swissecho.exe, if-no-files-found: error, retention-days: 14 }
   # Lizenzen, bekannte Lücken und Herkunft aller Bausteine, siehe deny.toml.
   bausteine:
     runs-on: ubuntu-latest

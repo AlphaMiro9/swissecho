@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
@@ -22,6 +23,16 @@ class AlarmTest {
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
         context.settings.alarmEnabled = false
         Alarm.schedule(context)
+    }
+
+    /** Nach dem Zurückspielen einer Sicherung ist er eingeschaltet, aber bei Android nicht angemeldet. */
+    @Test
+    fun openingTheAppSetsARestoredAlarm() {
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        context.settings.alarmEnabled = true
+        assertEquals(0, alarms.scheduledAlarms.size)
+        Robolectric.buildActivity(MainActivity::class.java).create()
+        assertEquals(1, alarms.scheduledAlarms.size)
     }
 
     @Test

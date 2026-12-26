@@ -228,4 +228,21 @@
     <string name="cast_ended">%s ist getrennt</string>
     <string name="cast_unsupported">Aufnahmen spielen nur auf dem Handy</string>
     <string name="cast_failed">Geräteauswahl gerade nicht möglich</string>
+    <string name="devices">Geräte</string>
+    <string name="devices_text">Favoriten, Podcasts und gemerkte Titel sind auf beiden gleich. Verschlüsselt und ohne Konto.</string>
+    <string name="synced">Zuletzt abgeglichen: %1$s</string>
+    <string name="synced_never">Noch nicht abgeglichen</string>
+    <string name="syncing">Gleicht ab …</string>
+    <string name="connected">Verbunden mit %1$s</string>
+    <string name="sync_anywhere">Auch unterwegs abgleichen</string>
+    <string name="sync_anywhere_text">Ein Server im Internet hilft den Geräten, sich zu finden. Er sieht IP-Adressen, Zeitpunkt und Datenmenge, nie den Inhalt.</string>
+    <string name="part">Trennen</string>
+    <string name="part_title">%1$s trennen?</string>
+    <string name="part_text">Was schon abgeglichen ist, bleibt auf beiden Geräten.</string>
+    <string name="sync_offline">Keine Verbindung ins Internet</string>
+    <string name="sync_away">Das andere Gerät ist nicht erreichbar. Ist SwissEcho dort offen?</string>
+    <string name="sync_clock">Die Uhren der beiden Geräte gehen verschieden. Stell Datum und Uhrzeit auf beiden auf automatisch.</string>
+    <string name="sync_code">Dieser Code gilt nicht mehr. Zeig am Computer einen neuen an.</string>
+    <string name="sync_parted">Das andere Gerät hat die Verbindung getrennt</string>
+    <string name="sync_foreign">Aktualisiere SwissEcho auf beiden Geräten</string>
 </resources>

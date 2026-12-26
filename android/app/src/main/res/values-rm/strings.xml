@@ -228,4 +228,21 @@
     <string name="cast_ended">%s è deconnectà</string>
     <string name="cast_unsupported">Registraziuns van mo sin il telefonin</string>
     <string name="cast_failed">Tscherna da l’apparat betg pussaivla uss</string>
+    <string name="devices">Apparats</string>
+    <string name="devices_text">Favurits, podcasts e titels memorisads èn sin omadus tuttina. Criptà e senza conto.</string>
+    <string name="synced">Ultima sincronisaziun: %1$s</string>
+    <string name="synced_never">Anc betg sincronisà</string>
+    <string name="syncing">Sincronisescha …</string>
+    <string name="connected">Collià cun %1$s</string>
+    <string name="sync_anywhere">Sincronisar era sin via</string>
+    <string name="sync_anywhere_text">In server en l\'internet gida ils apparats a sa chattar. El vesa adressas IP, temp e quantitad da datas, mai il cuntegn.</string>
+    <string name="part">Separar</string>
+    <string name="part_title">Separar %1$s?</string>
+    <string name="part_text">Quai ch\'è gia sincronisà resta sin omadus apparats.</string>
+    <string name="sync_offline">Nagina colliaziun cun l\'internet</string>
+    <string name="sync_away">L\'auter apparat n\'è betg cuntanschibel. È SwissEcho avert là?</string>
+    <string name="sync_clock">Las uras dals dus apparats van different. Metta data ed ura sin automatic sin omadus.</string>
+    <string name="sync_code">Quest code na vala betg pli. Mussa in nov sin il computer.</string>
+    <string name="sync_parted">L\'auter apparat ha separà la colliaziun</string>
+    <string name="sync_foreign">Actualisescha SwissEcho sin omadus apparats</string>
 </resources>

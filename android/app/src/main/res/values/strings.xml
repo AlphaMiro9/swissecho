@@ -229,4 +229,21 @@
     <string name="cast_ended">%s disconnected</string>
     <string name="cast_unsupported">Recordings only play on this phone</string>
     <string name="cast_failed">Device selection is not available right now</string>
+    <string name="devices">Devices</string>
+    <string name="devices_text">Favourites, podcasts and saved titles stay the same on both. Encrypted, without an account.</string>
+    <string name="synced">Last synced: %1$s</string>
+    <string name="synced_never">Not synced yet</string>
+    <string name="syncing">Syncing …</string>
+    <string name="connected">Connected to %1$s</string>
+    <string name="sync_anywhere">Sync on the go too</string>
+    <string name="sync_anywhere_text">A server on the internet helps your devices find each other. It sees IP addresses, time and amount of data, never the content.</string>
+    <string name="part">Disconnect</string>
+    <string name="part_title">Disconnect %1$s?</string>
+    <string name="part_text">What has already been synced stays on both devices.</string>
+    <string name="sync_offline">No internet connection</string>
+    <string name="sync_away">The other device cannot be reached. Is SwissEcho open there?</string>
+    <string name="sync_clock">The clocks of the two devices differ. Set date and time to automatic on both.</string>
+    <string name="sync_code">This code is no longer valid. Show a new one on the computer.</string>
+    <string name="sync_parted">The other device has disconnected</string>
+    <string name="sync_foreign">Update SwissEcho on both devices</string>
 </resources>

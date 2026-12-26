@@ -228,4 +228,21 @@
     <string name="cast_ended">%s est déconnecté</string>
     <string name="cast_unsupported">Les enregistrements ne sont lus que sur le téléphone</string>
     <string name="cast_failed">Choix de l’appareil impossible pour le moment</string>
+    <string name="devices">Appareils</string>
+    <string name="devices_text">Favoris, podcasts et titres retenus restent identiques sur les deux. Chiffré et sans compte.</string>
+    <string name="synced">Dernière synchronisation : %1$s</string>
+    <string name="synced_never">Pas encore synchronisé</string>
+    <string name="syncing">Synchronisation …</string>
+    <string name="connected">Connecté à %1$s</string>
+    <string name="sync_anywhere">Synchroniser aussi en déplacement</string>
+    <string name="sync_anywhere_text">Un serveur sur Internet aide les appareils à se trouver. Il voit les adresses IP, l\'heure et la quantité de données, jamais le contenu.</string>
+    <string name="part">Déconnecter</string>
+    <string name="part_title">Déconnecter %1$s ?</string>
+    <string name="part_text">Ce qui est déjà synchronisé reste sur les deux appareils.</string>
+    <string name="sync_offline">Pas de connexion à Internet</string>
+    <string name="sync_away">L\'autre appareil est injoignable. SwissEcho y est-il ouvert ?</string>
+    <string name="sync_clock">Les horloges des deux appareils diffèrent. Règle la date et l\'heure sur automatique sur les deux.</string>
+    <string name="sync_code">Ce code n\'est plus valable. Affiche-en un nouveau sur l\'ordinateur.</string>
+    <string name="sync_parted">L\'autre appareil s\'est déconnecté</string>
+    <string name="sync_foreign">Mets SwissEcho à jour sur les deux appareils</string>
 </resources>

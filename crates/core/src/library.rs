@@ -64,6 +64,9 @@ pub struct Settings {
     pub gains: [f32; BANDS.len()],
     pub personal: bool,
     pub tiles: bool,
+    /// Senderwahl und weitere Folgen im Player weggeklappt.
+    pub dial_folded: bool,
+    pub episodes_folded: bool,
     pub volume: f32,
     /// Tempo der Podcasts in Prozent.
     pub speed: u16,
@@ -94,6 +97,8 @@ impl Default for Settings {
             gains: [0.0; BANDS.len()],
             personal: true,
             tiles: true,
+            dial_folded: false,
+            episodes_folded: false,
             volume: 1.0,
             speed: 100,
             alarm: false,

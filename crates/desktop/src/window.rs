@@ -13,6 +13,7 @@ use cosmic::iced::keyboard::{self, Key, key::Named};
 use cosmic::iced::{Limits, Size, Subscription};
 use cosmic::{Application, ApplicationExt, Element, Theme, executor};
 use swissecho_core::library::BACKUP;
+use swissecho_core::sync::Ledger;
 use swissecho_core::taste::{Moment, Profile};
 use swissecho_core::{Catalog, Library, Station};
 use swissecho_engine::cast::Search;
@@ -21,8 +22,10 @@ use swissecho_engine::podcasts::{Podcasts, tidy};
 use swissecho_engine::store::{self, Loaded, Store};
 use swissecho_engine::web::Web;
 use swissecho_engine::{Command, Engine, Places, Snapshot};
+use swissecho_sync::Service;
 use tokio::sync::{mpsc, watch};
 
+use crate::peers::{self, Bridge, Job};
 use crate::platform::{self, Start};
 use crate::player::{BACK, FORWARD};
 use crate::presence::Face;
@@ -33,6 +36,10 @@ use crate::{APP_ID, favorites, logos, shows};
 const LIBRARY: &str = "bibliothek.json";
 /// Gelerntes liegt für sich, damit es sich einzeln löschen lässt.
 const TASTE: &str = "gelerntes.json";
+/// Wer was wann geändert hat, für den Abgleich mit dem Handy.
+const LEDGER: &str = "abgleich.json";
+/// Der eigene Schlüssel und die verbundenen Geräte.
+const PEERS: &str = "geraete.json";
 const POPULAR: &str = "beliebt.json";
 const CHECKED: &str = "geprueft.json";
 /// Die geladene Senderliste, wie sie kam.
@@ -86,6 +93,9 @@ struct Window {
     /// Läuft, solange die Wahl der Geräte offen ist.
     search: Option<Search>,
     found: mpsc::UnboundedSender<state::Message>,
+    peers: Service,
+    /// Ob der Abgleich zuletzt ruhen musste, weil das Netz Daten kostet.
+    held: bool,
     face: watch::Sender<Face>,
     /// Das Fenster ist zu, die App spielt weiter.
     hidden: bool,
@@ -195,6 +205,17 @@ impl Window {
                 self.loader.hold(on);
                 Task::none()
             }
+            Action::Job(job) => {
+                match job {
+                    Job::Invite => self.peers.invite(),
+                    Job::EndInvite => self.peers.end_invite(),
+                    Job::Part(id) => self.peers.part(&id),
+                    Job::Reach(on) => self.peers.reach(on),
+                    Job::Now => self.peers.sync(),
+                }
+                Task::none()
+            }
+            Action::Copy(text) => cosmic::iced::clipboard::write(text),
             Action::Raise(token) => self.raise(token),
             Action::Quit => {
                 self.save();
@@ -316,6 +337,13 @@ impl Window {
     fn save(&mut self) {
         if std::mem::take(&mut self.state.changed) {
             self.data.save(LIBRARY, &self.state.library);
+            if self.peers.paired() && self.state.note() {
+                // Solange eine Folge läuft, ändert sich ihre Stelle dauernd; das eilt nicht.
+                self.peers.touch(self.state.clip.is_none() || !self.state.active());
+            }
+        }
+        if std::mem::take(&mut self.state.noted) {
+            self.data.save(LEDGER, &self.state.ledger);
         }
         if std::mem::take(&mut self.state.learned) {
             if self.state.taste.is_empty() {
@@ -432,8 +460,16 @@ impl Application for Window {
         let (press, pressed) = mpsc::unbounded_channel();
         platform::present(faces, press);
         let (devices, around) = mpsc::unbounded_channel();
+        // Das Buch kennt jedes Gerät nur an einer Zahl; sie entscheidet, wenn zwei im selben Augenblick dasselbe ändern.
+        let random = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::process::id());
+        state.ledger = match data.load(LEDGER) {
+            Loaded::Found(ledger) => ledger,
+            Loaded::Missing | Loaded::Broken => Ledger::new(random as u32),
+        };
+        let peers = Service::start(data.path(PEERS), &peers::name(), Arc::new(Bridge(devices.clone())));
+        state.meet(peers.view());
         let mut window = Window {
-            core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, face, hidden: false, size: SIZE,
+            core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, peers, held: false, face, hidden: false, size: SIZE,
         };
         let mut tasks: Vec<Task<Message>> = vec![
             cosmic::task::stream(changes(states)).map(|now| Message::State(state::Message::Now(Box::new(now))).into()),
@@ -469,6 +505,11 @@ impl Application for Window {
                 let task = self.tell(message);
                 if beat {
                     self.save();
+                    let held = !self.state.free();
+                    if held != self.held {
+                        self.held = held;
+                        self.peers.network(held);
+                    }
                     // Ohne Fenster und ohne Aufgabe hat die App nichts mehr zu tun.
                     if self.hidden && !self.state.stays() {
                         return cosmic::iced::exit();

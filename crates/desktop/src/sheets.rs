@@ -85,6 +85,7 @@ impl State {
                 (t.speed, chips(SPEEDS.map(choice).into()))
             }
             Sheet::Cast => self.devices(),
+            Sheet::Connect => (t.connect, self.connect()),
             Sheet::Show(show) => (&show.title, self.show_menu(show)),
             Sheet::Episode(item) => (&item.episode.title, self.episode_menu(item)),
             Sheet::Notes(item) => (&item.episode.title, self.notes(item)),
@@ -93,20 +94,26 @@ impl State {
                     Doom::Own => t.remove_custom.split(" (").next().unwrap_or_default(),
                     Doom::Learned => t.personal_clear,
                     Doom::Recording(_) => t.delete_recording,
+                    Doom::Part(..) => t.part,
                 };
-                (title, text::body(t.cannot_undo).into())
+                (title, text::body(if matches!(doom, Doom::Part(..)) { t.part_text } else { t.cannot_undo }).into())
             }
+        };
+        let title = match sheet {
+            Sheet::Confirm(Doom::Part(_, name)) => fill(t.part_title, &[name]).into(),
+            _ => std::borrow::Cow::Borrowed(title),
         };
         let room = size.height - 220.0;
         let content = widget::scrollable(container(content).padding([0, 12, 0, 0]).width(Length::Fill)).apply(container).max_height(room.max(160.0));
         let dialog = widget::dialog().title(title).control(content).width(WIDTH.min(size.width - 24.0));
         let named = !self.name.trim().is_empty();
         match sheet {
-            Sheet::Confirm(doom) => dialog.primary_action(button::destructive(t.delete).on_press(Message::Doomed(doom.clone()))),
+            Sheet::Confirm(doom) => dialog.primary_action(button::destructive(if matches!(doom, Doom::Part(..)) { t.part } else { t.delete }).on_press(Message::Doomed(doom.clone()))),
+            Sheet::Connect => dialog.primary_action(self.connect_button()),
             Sheet::Group(..) => dialog.primary_action(button::suggested(t.save).on_press_maybe(named.then_some(Message::NameGroup))),
             _ => return dialog.secondary_action(button::standard(t.close).on_press(Message::Close)).into(),
         }
-        .secondary_action(button::standard(t.cancel).on_press(Message::Close))
+        .secondary_action(button::standard(if *sheet == Sheet::Connect { t.close } else { t.cancel }).on_press(Message::Close))
         .into()
     }
 

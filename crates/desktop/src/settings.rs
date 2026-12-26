@@ -48,13 +48,14 @@ impl State {
         let space = theme::spacing();
         let back = button::icon(sign(icons::ARROW_BACK)).name(t.back).on_press(Message::Go(Tab::Home));
         let head = row::with_capacity(2).push(back).push(text::title2(t.settings)).spacing(space.space_xxs).align_y(Alignment::Center);
-        column::with_capacity(8)
+        column::with_capacity(9)
             .push(head)
             .push(self.alarm_card())
             .push(self.playback())
             .push(self.look())
             .push(self.personal())
             .push(self.lists())
+            .push(self.peers_section())
             .push(
                 section()
                     .title(t.backup)

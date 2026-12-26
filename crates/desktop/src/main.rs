@@ -10,6 +10,7 @@ mod home;
 mod logos;
 mod map;
 mod platform;
+mod peers;
 mod player;
 mod podcasts;
 mod presence;

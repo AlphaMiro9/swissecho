@@ -24,6 +24,12 @@ pub struct Texts {
     pub quit: &'static str,
     pub cast_home: &'static str,
     pub alarm_note: &'static str,
+    pub connect: &'static str,
+    pub connect_text: &'static str,
+    pub connect_note: &'static str,
+    pub connect_new: &'static str,
+    pub copy_link: &'static str,
+    pub copied: &'static str,
     /// Montag zuerst.
     pub weekdays: [&'static str; 7],
     /// In der Reihenfolge von [`GENRES`].
@@ -85,6 +91,12 @@ static DE: Texts = Texts {
     quit: "Beenden",
     cast_home: "Zurück auf den Computer",
     alarm_note: "Der Computer muss eingeschaltet und SwissEcho offen sein. Das Fenster darfst du schliessen.",
+    connect: "Handy verbinden",
+    connect_text: "Öffne am Handy die Kamera, richte sie auf den Code und tippe auf den Link. SwissEcho muss dort in der neusten Version installiert sein.",
+    connect_note: "Der Code gilt einmal und fünf Minuten lang.",
+    connect_new: "Neuer Code",
+    copy_link: "Link kopieren",
+    copied: "Kopiert",
     weekdays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Kultur", "Retro", "Hip-Hop & Soul", "Latin & World", "Volksmusik & Schlager", "Jazz & Blues", "Klassik", "Glaube",
@@ -112,6 +124,12 @@ static FR: Texts = Texts {
     quit: "Quitter",
     cast_home: "Revenir à l’ordinateur",
     alarm_note: "L’ordinateur doit rester allumé et SwissEcho ouvert. Tu peux fermer la fenêtre.",
+    connect: "Connecter le téléphone",
+    connect_text: "Ouvre l’appareil photo du téléphone, vise le code et touche le lien. La dernière version de SwissEcho doit y être installée.",
+    connect_note: "Le code est valable une fois et pendant cinq minutes.",
+    connect_new: "Nouveau code",
+    copy_link: "Copier le lien",
+    copied: "Copié",
     weekdays: ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"],
     genres: [
         "Pop & Hits", "Électro", "Rock", "Info & Culture", "Rétro", "Hip-Hop & Soul", "Latino & Monde", "Folklore & Schlager", "Jazz & Blues", "Classique", "Foi",
@@ -139,6 +157,12 @@ static IT: Texts = Texts {
     quit: "Esci",
     cast_home: "Torna al computer",
     alarm_note: "Il computer deve restare acceso e SwissEcho aperto. Puoi chiudere la finestra.",
+    connect: "Collega il telefono",
+    connect_text: "Apri la fotocamera del telefono, inquadra il codice e tocca il link. Sul telefono deve essere installata l’ultima versione di SwissEcho.",
+    connect_note: "Il codice vale una volta sola, per cinque minuti.",
+    connect_new: "Nuovo codice",
+    copy_link: "Copia link",
+    copied: "Copiato",
     weekdays: ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"],
     genres: [
         "Pop & Hit", "Elettronica", "Rock", "Notizie & Cultura", "Retrò", "Hip-Hop & Soul", "Latina & Mondo", "Folclore & Schlager", "Jazz & Blues", "Classica", "Fede",
@@ -166,6 +190,12 @@ static RM: Texts = Texts {
     quit: "Terminar",
     cast_home: "Enavos al computer",
     alarm_note: "Il computer sto restar envidà e SwissEcho avert. La fanestra pos ti serrar.",
+    connect: "Colliar il telefonin",
+    connect_text: "Avra la camera dal telefonin, drizza ella sin il code e tutga la colliaziun. SwissEcho sto esser installà là en la versiun la pli nova.",
+    connect_note: "Il code vala ina giada e tschintg minutas.",
+    connect_new: "Nov code",
+    copy_link: "Copiar la colliaziun",
+    copied: "Copià",
     weekdays: ["Glindesdi", "Mardi", "Mesemna", "Gievgia", "Venderdi", "Sonda", "Dumengia"],
     genres: [
         "Pop & Hits", "Electronica", "Rock", "Novitads & Cultura", "Retro", "Hip-Hop & Soul", "Latin & Mund", "Musica populara & Schlager", "Jazz & Blues", "Classica", "Cardientscha",
@@ -193,6 +223,12 @@ static EN: Texts = Texts {
     quit: "Quit",
     cast_home: "Back to the computer",
     alarm_note: "The computer must stay on with SwissEcho running. You can close the window.",
+    connect: "Connect phone",
+    connect_text: "Open the camera on your phone, point it at the code and tap the link. The latest version of SwissEcho must be installed there.",
+    connect_note: "The code works once and for five minutes.",
+    connect_new: "New code",
+    copy_link: "Copy link",
+    copied: "Copied",
     weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Culture", "Retro", "Hip-Hop & Soul", "Latin & World", "Folk & Schlager", "Jazz & Blues", "Classical", "Faith",
@@ -229,7 +265,7 @@ mod tests {
     fn placeholders_match_in_every_language() {
         for (code, _) in LANGUAGES {
             let t = choose(code);
-            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1), (t.cast_on, 1), (t.cast_ended, 1), (t.alarm_station, 1), (t.alarm_snoozing, 1)] {
+            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1), (t.cast_on, 1), (t.cast_ended, 1), (t.alarm_station, 1), (t.alarm_snoozing, 1), (t.synced, 1), (t.connected, 1), (t.part_title, 1)] {
                 let filled = fill(text, &["7", "8"][..count]);
                 assert!(!filled.contains('%') && filled.contains('7'), "{code}: {text}");
             }

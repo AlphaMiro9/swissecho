@@ -11,7 +11,9 @@ use swissecho_core::{Library, Region, Station};
 use swissecho_engine::loader::Report;
 use swissecho_engine::cast::Device;
 use swissecho_engine::{Clip, Command, Over, Phase, Remote, Snapshot};
+use swissecho_sync::View;
 
+use crate::peers::{Ask, Job};
 use crate::presence::Press;
 use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Action, Change, Clock, Doom, Field, Kind, Message, Popular, Row, Sheet, State, Tab, shipped};
@@ -23,6 +25,17 @@ const HOUR: i64 = 3_600_000;
 const NOW: i64 = 1_790_000_000_000;
 
 type Ui<'a> = Simulator<'a, Message, cosmic::Theme, cosmic::Renderer>;
+
+/// So lang wie ein echter: mit Relay und vier Adressen.
+fn link() -> String {
+    let places = "~euc1-1.relay.n0.iroh.link./192.168.1.20:47391/10.0.0.4:47391/[2a02:1210:5a3c:9e00:1c2d:3e4f:5a6b:7c8d]:47391";
+    format!("swissecho://verbinden/1/{}/0123456789abcdef0123456789abcdef/{places}", "5f3a".repeat(16))
+}
+
+fn phone(paired: bool) -> View {
+    let devices = paired.then(|| swissecho_sync::Device { id: "a".into(), name: "Pixel 9 in der Küche".into(), synced: NOW - HOUR });
+    View { devices: devices.into_iter().collect(), anywhere: true, ..Default::default() }
+}
 
 fn draw(content: Element<'_>, size: Size) -> Ui<'_> {
     Simulator::with_size(Settings { default_font: cosmic::font::default(), ..Default::default() }, size, content)
@@ -115,6 +128,82 @@ fn every_station_is_reachable_by_scrolling() {
         state.update(Message::Scroll(1_000_000.0));
         assert!(see(&state, DESK).find(last.as_str()).is_ok());
     }
+}
+
+/// Ein Abgleich, wie ihn die Verbindung führt, nur ohne Verbindung.
+fn meet(a: &mut State, b: &mut State, first: bool) -> Vec<Action> {
+    fn ask<T>(state: &mut State, question: impl FnOnce(std::sync::mpsc::SyncSender<T>) -> Ask) -> (T, Vec<Action>) {
+        let (send, answer) = std::sync::mpsc::sync_channel(1);
+        let actions = state.update(Message::Ask(question(send)));
+        (answer.recv().unwrap(), actions)
+    }
+    let shelves = [ask(a, Ask::Shelves).0, ask(b, Ask::Shelves).0];
+    let from_a = ask(a, |to| Ask::Differing(shelves[1].clone(), to)).0;
+    let from_b = ask(b, |to| Ask::Differing(shelves[0].clone(), to)).0;
+    let (done, mut actions) = ask(a, |to| Ask::Merge(from_b, first, to));
+    assert_eq!(Ok(()), done);
+    let (done, more) = ask(b, |to| Ask::Merge(from_a, first, to));
+    assert_eq!(Ok(()), done);
+    actions.extend(more);
+    actions
+}
+
+#[test]
+fn favorites_and_places_travel_between_two_apps() {
+    let (mut pc, mut phone) = (state("de"), state("fr"));
+    phone.ledger = swissecho_core::sync::Ledger::new(7);
+    let ids: Vec<_> = pc.stations[..3].iter().map(|s| s.id.clone()).collect();
+    pc.update(Message::Favorite(ids[0].clone()));
+    phone.update(Message::Favorite(ids[1].clone()));
+    pod(&mut pc, Pod::Play(item(0, 1)));
+    heard(&mut pc, Phase::Paused, 100, None);
+    meet(&mut pc, &mut phone, true);
+    assert!([&pc, &phone].iter().all(|s| ids[..2].iter().all(|id| s.library.is_favorite(id))));
+    assert!(phone.changed && phone.noted);
+    // Auf dem Handy weitergehört und einen Favoriten entfernt; der Computer hält die Folge noch an der alten Stelle.
+    phone.clock.now += HOUR;
+    pc.clock.now += HOUR;
+    let url = item(0, 1).episode.url;
+    phone.library.remember_position(&url, 700_000, 0);
+    phone.update(Message::Favorite(ids[0].clone()));
+    let actions = meet(&mut pc, &mut phone, false);
+    assert!(!pc.library.is_favorite(&ids[0]));
+    assert!(actions.iter().any(|a| matches!(a, Action::Engine(Command::Seek(at)) if *at == 700.0)), "{actions:?}");
+    assert_eq!(pc.library.shared(), phone.library.shared());
+    // Die Sprache der Oberfläche gehört dem Gerät.
+    assert_eq!("fr", phone.settings().language);
+}
+
+#[test]
+fn the_code_lives_as_long_as_its_sheet() {
+    let mut state = on("de", Tab::Settings);
+    let jobs = |actions: Vec<Action>| -> Vec<Job> { actions.into_iter().filter_map(|a| if let Action::Job(job) = a { Some(job) } else { None }).collect() };
+    let tall = Size::new(1000.0, 3000.0);
+    let opened = click(&mut state, tall, "Handy verbinden");
+    assert_eq!(vec![Job::Invite], jobs(opened));
+    state.update(Message::Peers(View { link: Some(link()), ..phone(false) }));
+    assert!(state.code.is_some());
+    click(&mut state, tall, "Link kopieren");
+    // Das Handy hat ihn gelesen: Das Fenster geht von selbst zu.
+    let done = state.update(Message::Peers(phone(true)));
+    assert_eq!(vec![Job::EndInvite], jobs(done));
+    assert!(state.sheet.is_none() && state.code.is_none());
+    assert_eq!("Verbunden mit Pixel 9 in der Küche", state.notice.as_ref().unwrap().0);
+    let tapped = click(&mut state, tall, "Pixel 9 in der Küche");
+    assert_eq!(vec![Job::Now], jobs(tapped));
+    state.update(Message::Open(Sheet::Confirm(Doom::Part("a".into(), "Pixel".into()))));
+    let parted = click(&mut state, DESK, "Trennen");
+    assert_eq!(vec![Job::Part("a".into())], jobs(parted));
+}
+
+#[test]
+fn the_dial_folds_away() {
+    let mut state = state("de");
+    playing(&mut state, 0, "");
+    state.update(Message::Player(true));
+    state.update(Message::Set(Change::DialFolded(true)));
+    assert!(state.changed && state.settings().dial_folded && !state.settings().episodes_folded);
+    see(&state, DESK);
 }
 
 #[test]
@@ -728,6 +817,19 @@ fn bilder() {
                 sheet(&mut state, Sheet::Cast);
                 state.devices = ["Stube", "Küche mit einem ausgesprochen langen Namen am Kühlschrank", "Büro"].map(|name| Device { name: name.into(), address: ([192, 168, 1, 5], 8009).into() }).into();
             }
+            "verbinden" => {
+                sheet(&mut state, Sheet::Connect);
+                state.update(Message::Peers(View { link: Some(link()), ..phone(false) }));
+            }
+            "verbunden" => {
+                state.update(Message::Go(Tab::Settings));
+                state.update(Message::Peers(phone(true)));
+            }
+            "trennen" => sheet(&mut state, Sheet::Confirm(Doom::Part("a".into(), "Pixel 9 in der Küche".into()))),
+            "eingeklappt" => {
+                state.open = true;
+                state.library.settings.dial_folded = true;
+            }
             "suche" => sheet(&mut state, Sheet::Cast),
             "fern" => {
                 state.open = true;
@@ -802,7 +904,10 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt"];
+    // Mit BILDER="start,player" nur diese.
+    let wish = std::env::var("BILDER").unwrap_or_default();
+    let looks: Vec<_> = looks.into_iter().filter(|look| wish.is_empty() || wish.split(',').any(|w| w == *look)).collect();
     let build = &build;
     std::thread::scope(|scope| {
         for mode in ["hell", "dunkel"] {
@@ -811,6 +916,8 @@ fn bilder() {
                     for look in part {
                         for (width, height) in [(360.0, 640.0), (800.0, 600.0), (1240.0, 800.0)] {
                             let state = build(look);
+                            // Der Abschnitt «Geräte» steht weit unten.
+                            let height = if *look == "verbunden" { 2300.0 } else { height };
                             let theme = if mode == "hell" { cosmic::Theme::light() } else { cosmic::Theme::dark() };
                             let picture = draw(state.view(), Size::new(width, height)).snapshot(&theme).unwrap();
                             assert!(picture.matches_image(to.join(format!("{look}-{mode}-{width}"))).unwrap());

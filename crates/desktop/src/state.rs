@@ -9,6 +9,7 @@ use swissecho_core::library::{self, Buffer, Library, Played, Quality, Settings, 
 use swissecho_core::podcasts::Topic;
 use swissecho_core::programme::{self, Airing};
 use swissecho_core::search::fold;
+use swissecho_core::sync::{Ledger, Shared};
 use swissecho_core::taste::{Kind as Taste, Moment, Profile, Wish};
 use swissecho_core::{Catalog, Filter, Region, Station, places, search};
 use swissecho_engine::cast::Device;
@@ -16,6 +17,7 @@ use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Snapshot};
 
 use crate::logos::Logos;
 use crate::map::View;
+use crate::peers::{Ask, Job};
 use crate::presence::Press;
 use crate::shows::{Item, Pod, Shows};
 use crate::texts::{self, Texts, fill};
@@ -74,6 +76,8 @@ pub enum Sheet {
     Speed,
     /// Wo es spielt.
     Cast,
+    /// Der QR-Code für das Handy.
+    Connect,
     /// Was sich mit einem Podcast oder einer Folge tun lässt.
     Show(Show),
     Episode(Box<Item>),
@@ -87,6 +91,8 @@ pub enum Doom {
     Own,
     Learned,
     Recording(PathBuf),
+    /// Kennung und Name eines verbundenen Geräts.
+    Part(String, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +130,9 @@ pub enum Change {
     Language(String),
     Gains([f32; 5]),
     Personal(bool),
+    /// Senderwahl oder weitere Folgen im Player wegklappen.
+    DialFolded(bool),
+    EpisodesFolded(bool),
     Onboarded(bool),
     Alarm(bool),
     /// Minuten nach Mitternacht.
@@ -197,7 +206,11 @@ pub enum Message {
     /// Auf diesem Chromecast weiterspielen, ohne Gerät wieder am Computer.
     Cast(Option<Device>),
     Snooze,
+    Job(Job),
+    Copy(String),
     // Von aussen
+    Ask(Ask),
+    Peers(swissecho_sync::View),
     Press(Press),
     Devices(Vec<Device>),
     /// Die Suche nach Geräten geht gerade nicht.
@@ -244,6 +257,8 @@ pub enum Action {
     Drop(String),
     /// Mit dem Laden warten, solange das Netz Daten kostet.
     Hold(bool),
+    Job(Job),
+    Copy(String),
     /// Das Fenster zeigen, wenn möglich zuvorderst.
     Raise(Option<String>),
     Quit,
@@ -358,6 +373,13 @@ pub struct State {
     pub devices: Vec<Device>,
     /// Wann es das nächste Mal läutet.
     pub alarm_due: Option<i64>,
+    /// Was wann geändert wurde, für den Abgleich.
+    pub ledger: Ledger,
+    /// Ob es zu speichern ist.
+    pub noted: bool,
+    pub peers: swissecho_sync::View,
+    /// Der QR-Code als Bild.
+    pub code: Option<cosmic::widget::icon::Handle>,
 
     /// Das System wünscht wenig Bewegung.
     pub calm: bool,
@@ -418,6 +440,10 @@ impl State {
             blocked: false,
             devices: Vec::new(),
             alarm_due: None,
+            ledger: Ledger::default(),
+            noted: false,
+            peers: Default::default(),
+            code: None,
             logos: Logos::default(),
             pulse: Pulse::default(),
         };
@@ -442,6 +468,20 @@ impl State {
         self.label();
         self.find();
         self.suggest();
+    }
+
+    /// Übernimmt den Bestand nach einem Abgleich.
+    pub fn share(&mut self, shared: Shared) {
+        let (stations, by_id) = (&self.stations, &self.by_id);
+        self.library.share(shared, |id| by_id.get(id).map(|i| stations[*i].id.clone()));
+        self.renewed();
+    }
+
+    /// Der Bestand kam von aussen.
+    fn renewed(&mut self) {
+        self.changed = true;
+        self.shows.inbox_due = 0;
+        self.index();
     }
 
     /// Alles, was von der Sprache abhängt.
@@ -847,6 +887,8 @@ impl State {
                 out.extend(self.restrict());
             }
             Change::AutoUpdate(on) => settings.auto_update = on,
+            Change::DialFolded(on) => settings.dial_folded = on,
+            Change::EpisodesFolded(on) => settings.episodes_folded = on,
             Change::Quality(quality) => {
                 settings.quality = quality;
                 out.push(Action::Engine(self.prefer()));
@@ -953,6 +995,13 @@ impl State {
     }
 
     pub fn update(&mut self, message: Message) -> Vec<Action> {
+        let before = self.sheet.clone();
+        let mut out = self.react(message);
+        out.extend(self.inviting(before.as_ref()));
+        out
+    }
+
+    fn react(&mut self, message: Message) -> Vec<Action> {
         let t = self.texts;
         match message {
             Message::Go(tab) => {
@@ -1196,6 +1245,7 @@ impl State {
                         self.learned = true;
                         self.suggest();
                     }
+                    Doom::Part(id, _) => return vec![Action::Job(Job::Part(id))],
                     Doom::Recording(path) => return vec![Action::Delete(path), Action::Recordings],
                 }
             }
@@ -1275,14 +1325,11 @@ impl State {
                 None => {}
             },
             Message::Imported(text) => {
-                let stations = &self.stations;
-                let by_id = &self.by_id;
+                let (stations, by_id) = (&self.stations, &self.by_id);
                 let today = |id: &str| by_id.get(id).map(|i| stations[*i].id.clone());
                 match text.ok_or("unlesbar".into()).and_then(|text| self.library.restore(&text, today)) {
                     Ok(()) => {
-                        self.changed = true;
-                        self.shows.inbox_due = 0;
-                        self.index();
+                        self.renewed();
                         self.say(t.backup_done);
                     }
                     Err(why) => {
@@ -1293,6 +1340,13 @@ impl State {
             }
             Message::Exported(ok) => self.say(if ok { t.backup_done } else { t.record_failed }),
             Message::Recordings(list) => self.recordings = list,
+            Message::Ask(ask) => return self.answer(ask),
+            Message::Peers(view) => self.meet(view),
+            Message::Job(job) => return vec![Action::Job(job)],
+            Message::Copy(text) => {
+                self.say(t.copied);
+                return vec![Action::Copy(text)];
+            }
         }
         Vec::new()
     }

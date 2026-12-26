@@ -1,19 +1,19 @@
 //! Der grosse Player: Titel, Zeitleiste, Knöpfe und darunter die Senderwahl.
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::widget::stack;
-use cosmic::iced::{Alignment, Length, Size};
-use cosmic::widget::{self, button, column, container, mouse_area, row, text};
+use cosmic::iced::{Alignment, Length, Radians, Rotation, Size};
+use cosmic::widget::{self, button, column, container, icon, mouse_area, row, text};
 use cosmic::{Apply, theme};
 use swissecho_core::Station;
 use swissecho_engine::Command;
 
 use crate::ring::Ring;
 use crate::shows::{Item, Load, Place, Pod};
-use crate::state::{Message, Row, Sheet, State};
+use crate::state::{Change, Message, Row, Sheet, State};
 use crate::view::{Element, icons, sign, single, steps, strip, two};
 
 /// Platz für alles ausser der Blüte.
-const REST: f32 = 472.0;
+const REST: f32 = 492.0;
 const RING: f32 = 380.0;
 /// Ein Sender in der Senderwahl.
 const DIAL: f32 = 64.0;
@@ -45,7 +45,7 @@ impl State {
             .push(self.timeline())
             .push(self.transport())
             .push(self.extras())
-            .push(self.dial_row(size.width.min(560.0) - 32.0))
+            .push(self.foldable(self.settings().dial_folded, [t.dial_show, t.dial_hide], Change::DialFolded, || self.dial_row(size.width.min(560.0) - 32.0)))
             .push(self.volume(true))
             .spacing(space.space_xs)
             .align_x(Alignment::Center);
@@ -88,7 +88,7 @@ impl State {
             .push(self.timeline())
             .push(self.transport())
             .push(buttons)
-            .push(self.others(clip))
+            .push(self.foldable(self.settings().episodes_folded, [t.episodes_show, t.episodes_hide], Change::EpisodesFolded, || self.others(clip)))
             .push(self.volume(true))
             .spacing(space.space_xs)
             .align_x(Alignment::Center)
@@ -114,6 +114,20 @@ impl State {
         };
         let cards: Vec<Element> = older.iter().chain(newer.iter().rev()).take(12).map(card).collect();
         container(strip(row::with_children(cards).spacing(space.space_xxs))).height(DIAL).into()
+    }
+
+    /// Eine Reihe, die sich wegklappen lässt. Am Handy wischt man sie weg, hier genügt ein Klick auf die Zeile darüber.
+    fn foldable<'a>(&self, folded: bool, [show, hide]: [&'static str; 2], change: fn(bool) -> Change, content: impl FnOnce() -> Element<'a>) -> Element<'a> {
+        let symbol = icon::icon(sign(icons::EXPAND)).size(16).rotation(Rotation::from(Radians(if folded { std::f32::consts::PI } else { 0.0 })));
+        let handle = button::custom(container(symbol).center(Length::Fill))
+            .class(theme::Button::Icon)
+            .name(if folded { show } else { hide })
+            .padding(0)
+            .width(64)
+            .height(20)
+            .on_press(Message::Set(change(!folded)));
+        let content = (!folded).then(content);
+        column::with_capacity(2).push(handle).push_maybe(content).align_x(Alignment::Center).into()
     }
 
     fn bloom<'a>(&'a self, station: &'a Station, side: f32) -> Element<'a> {

@@ -2,7 +2,10 @@ package ch.swissecho.ui
 
 import androidx.core.net.toUri
 import android.widget.Toast
+import android.Manifest
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import ch.swissecho.GITHUB
+import ch.swissecho.News
 import ch.swissecho.reportLink
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -325,6 +328,14 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
     var reporting by rememberSaveable { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateResult?>(null) }
+    // Ohne die Erlaubnis von Android meldet die App nichts; der Schalter zeigt, was wirklich gilt.
+    var allowed by remember { mutableStateOf(News.allowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = News.allowed(context)
+        onPauseOrDispose {}
+    }
+    // Nach zweimal Nein fragt Android nicht mehr; dann hilft nur noch seine eigene Seite.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) allowed = true else allow(context) }
     Column(modifier.verticalScroll(rememberScrollState())) {
         IconButton(back, Modifier.padding(start = 8.dp, top = 8.dp)) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
         Text(
@@ -334,7 +345,16 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
         AlarmCard(player, repository, settings)
         Group(stringResource(R.string.section_playback)) {
             Toggle(R.drawable.ic_play, stringResource(R.string.autoplay), Edge.TOP, settings.autoplay) { settings.autoplay = it }
-            Toggle(R.drawable.ic_wifi, stringResource(R.string.wifi_only), Edge.MIDDLE, settings.wifiOnly) { settings.wifiOnly = it }
+            Toggle(R.drawable.ic_wifi, stringResource(R.string.wifi_only), Edge.MIDDLE, settings.wifiOnly) {
+                settings.wifiOnly = it
+                News.schedule(context, repository.podcasts)
+            }
+            Toggle(R.drawable.ic_inbox, stringResource(R.string.news_on), Edge.MIDDLE, settings.news && allowed) { on ->
+                settings.news = on
+                News.schedule(context, repository.podcasts)
+                if (!on || allowed) return@Toggle
+                if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else allow(context)
+            }
             val thrifty = remember(repository.all) { repository.thriftyCount }
             Pick(
                 R.drawable.ic_equalizer, stringResource(R.string.quality), Edge.MIDDLE,
@@ -406,6 +426,11 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
     }
     if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, repository::clearOwn)
     if (reporting) MissingSheet(player, repository) { reporting = false }
+}
+
+/** Öffnet die Seite von Android, auf der man Meldungen der App erlaubt. */
+private fun allow(context: Context) {
+    context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
 }
 
 /** Öffnet den Browser; ohne einen sagt die App es, statt abzustürzen. */

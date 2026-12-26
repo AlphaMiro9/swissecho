@@ -195,6 +195,8 @@
     <string name="subscribe">Abunar</string>
     <string name="subscribed">Abunà</string>
     <string name="unsubscribe">Betg pli abunar</string>
+    <string name="news_on">Annunziar novs episodis</string>
+    <string name="news">Novs episodis</string>
     <string name="inbox">Posta entrada</string>
     <string name="inbox_new">%1$d novs</string>
     <string name="inbox_empty">Nagut nov. Qua cumparan novs episodis dals podcasts che ti has abunà.</string>

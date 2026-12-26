@@ -195,6 +195,8 @@
     <string name="subscribe">S\'abonner</string>
     <string name="subscribed">Abonné</string>
     <string name="unsubscribe">Se désabonner</string>
+    <string name="news_on">Signaler les nouveaux épisodes</string>
+    <string name="news">Nouveaux épisodes</string>
     <string name="inbox">Boîte de réception</string>
     <string name="inbox_new">%1$d nouveaux</string>
     <string name="inbox_empty">Rien de nouveau. Les nouveaux épisodes de tes abonnements apparaissent ici.</string>

@@ -119,6 +119,7 @@ private val TABS = listOf(
 
 /** Die Einstellungen stehen nicht in der Leiste; das Zahnrad auf der Startseite öffnet sie. */
 private const val SETTINGS = 5
+private const val PODCASTS = 2
 
 /** Hintergrund je Seite, in der Reihenfolge der Leiste. */
 private val SCENES = listOf(Scene.HOME, Scene.SEARCH, Scene.PODCASTS, Scene.MAP, Scene.FAVORITES, Scene.SETTINGS)
@@ -159,6 +160,11 @@ fun SwissEchoApp(player: PlayerViewModel) {
     MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive()) {
         val frame = rememberAudioFrame(player.playing)
         var tab by rememberSaveable { mutableIntStateOf(0) }
+        LaunchedEffect(player.inboxWanted) {
+            if (!player.inboxWanted) return@LaunchedEffect
+            player.expanded = false
+            tab = PODCASTS
+        }
         val holder = rememberSaveableStateHolder()
         val scope = rememberCoroutineScope()
         // Lässt sich mit dem Finger führen: Herunterziehen und Zurück-Geste zeigen das Schliessen vorab.
@@ -327,7 +333,7 @@ private fun Tabs(
                         when (shown) {
                             0 -> HomeScreen(player, repository, settings, { genre = it; visit++; swiping = false; onTab(1) }, { onTab(SETTINGS) }, bottom, modifier)
                             1 -> DiscoverScreen(player, repository, settings, frame, genre, { genre = it }, typing, { typing = false }, bottom, modifier)
-                            2 -> PodcastsScreen(player, repository, bottom, modifier)
+                            PODCASTS -> PodcastsScreen(player, repository, bottom, modifier)
                             3 -> SwissMap(
                                 repository.all, player.station?.id, frame,
                                 onPick = { player.play(it) },

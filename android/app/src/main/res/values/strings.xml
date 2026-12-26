@@ -195,6 +195,8 @@
     <string name="subscribe">Subscribe</string>
     <string name="subscribed">Subscribed</string>
     <string name="unsubscribe">Unsubscribe</string>
+    <string name="news_on">Notify about new episodes</string>
+    <string name="news">New episodes</string>
     <string name="inbox">Inbox</string>
     <string name="inbox_new">%1$d new</string>
     <string name="inbox_empty">Nothing new. New episodes of the podcasts you subscribe to show up here.</string>

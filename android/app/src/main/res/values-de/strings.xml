@@ -195,6 +195,8 @@
     <string name="subscribe">Abonnieren</string>
     <string name="subscribed">Abonniert</string>
     <string name="unsubscribe">Nicht mehr abonnieren</string>
+    <string name="news_on">Neue Podcast-Folgen melden</string>
+    <string name="news">Neue Folgen</string>
     <string name="inbox">Posteingang</string>
     <string name="inbox_new">%1$d neu</string>
     <string name="inbox_empty">Nichts Neues. Hier erscheinen neue Folgen der Podcasts, die du abonniert hast.</string>

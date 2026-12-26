@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ch.swissecho.Download
 import ch.swissecho.Episode
+import ch.swissecho.News
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.Podcasts
 import ch.swissecho.Programme
@@ -150,11 +151,17 @@ fun PodcastsScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, 
         path = path + place
     }
     val back = { path = path.dropLast(1) }
+    LaunchedEffect(player.inboxWanted) {
+        if (!player.inboxWanted) return@LaunchedEffect
+        path = listOf(Place(), Place(from = INBOX))
+        player.inboxWanted = false
+    }
     SharedTransitionLayout(modifier) {
         BackPages(path, path.dropLast(1).ifEmpty { path }, { it.size }, back) { shown ->
             val covers = remember(this) { Covers(this@SharedTransitionLayout, this) }
             val place = shown.last()
-            holder.SaveableStateProvider("${shown.size} ${place.topic} ${place.show?.id} ${place.from}") {
+            // Auch eine noch leere Suche deckt beim Wegwischen die ganze Seite.
+            Box(Modifier.fillMaxSize()) { holder.SaveableStateProvider("${shown.size} ${place.topic} ${place.show?.id} ${place.from}") {
                 val pick = { show: Show, from: String -> open(Place(show = show, from = from)) }
                 when {
                     place.show != null -> ShowPage(place.show, place.from, covers, player, repository, bottom, back)
@@ -163,7 +170,7 @@ fun PodcastsScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, 
                     place.searching -> SearchPage(covers, bottom, back, pick)
                     else -> Overview(covers, player, repository, bottom, { open(Place(topic = it)) }, { open(Place(searching = true)) }, { open(Place(from = INBOX)) }, pick)
                 }
-            }
+            } }
         }
     }
 }
@@ -617,7 +624,10 @@ private fun rememberInbox(repository: Repository, attempt: Int): Pair<Boolean, L
     val context = LocalContext.current
     val found by produceState<Pair<Boolean, List<Pair<Show, Episode>>?>>(false to null, repository.podcasts, attempt) {
         // "Nur über WLAN" gilt auch hier.
-        value = true to if (context.settings.wifiOnly && context.metered) null else Podcasts.inbox(repository.podcasts)
+        value = true to if (context.settings.wifiOnly && context.metered) null else Podcasts.inbox(repository.podcasts).also {
+            // Was hier steht, muss später keine Meldung mehr ankündigen.
+            if (it != null) News.check(context, repository.podcasts, tell = false)
+        }
     }
     return found.first to found.second?.filter { it.second.key !in repository.cleared }
 }
@@ -650,6 +660,8 @@ private fun InboxPage(player: PlayerViewModel, repository: Repository, bottom: D
     val before = remember { repository.seen }
     var all by remember { mutableStateOf(false) }
     val (heard, fresh) = list.orEmpty().partition { it.second.key in if (all) repository.seen else before }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { News.dismiss(context) }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Bar(stringResource(R.string.inbox), back) }

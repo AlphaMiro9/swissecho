@@ -112,6 +112,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     /** Ob der grosse Player offen ist. */
     var expanded by mutableStateOf(false)
 
+    /** Eine Meldung wurde angetippt: Die Oberfläche soll den Posteingang zeigen. */
+    var inboxWanted by mutableStateOf(false)
+
     private var pending: (() -> Unit)? = null
 
     private val listener = object : Player.Listener {

@@ -25,7 +25,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Laufende Sendung, Titel und Folgen der SRG | il.srgssr.ch |
 | Laufende Sendung bei laut.fm | api.laut.fm |
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext oder die Nummer des geöffneten Podcasts) | Apple (itunes.apple.com, mzstatic.com) |
-| Podcast-Folgen und ihre Bilder; bei abonnierten Podcasts fragt die App beim Öffnen nach neuen Folgen | Server, die der jeweilige Podcast angibt |
+| Podcast-Folgen und ihre Bilder; bei abonnierten Podcasts fragt die App beim Öffnen und etwa alle vier Stunden im Hintergrund nach neuen Folgen; das Fragen im Hintergrund lässt sich in den Einstellungen abschalten | Server, die der jeweilige Podcast angibt |
 | Neue Senderliste, höchstens einmal täglich, nach einem Fehlschlag nach einer Stunde wieder; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
 | Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast |
 
@@ -34,7 +34,7 @@ Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich
 ## Berechtigungen
 
 - **Internet und Netzstatus:** Streams laden, «Nur über WLAN» einhalten
-- **Mitteilungen:** Bedienung in der Benachrichtigung, Wecker
+- **Mitteilungen:** Bedienung in der Benachrichtigung, Wecker, neue Podcast-Folgen
 - **Wecker und Start nach Neustart:** Radiowecker
 - **Ungefährer Standort (freiwillig):** Sender in deiner Nähe
 

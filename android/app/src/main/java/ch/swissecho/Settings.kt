@@ -43,6 +43,8 @@ class Settings(context: Context) {
     var autoplay by flag("autoplay", false)
     var wifiOnly by flag("wifiOnly", false)
     var autoUpdate by flag("autoUpdate", true)
+    /** Neue Folgen abonnierter Podcasts melden. */
+    var news by flag("news", true)
     var buffer by choice("buffer", Buffer.FAST)
     var quality by choice("quality", Quality.AUTO)
 

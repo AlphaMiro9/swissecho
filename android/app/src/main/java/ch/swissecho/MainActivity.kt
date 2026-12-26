@@ -60,8 +60,11 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** Sprachbefehl "spiele … auf SwissEcho". */
+    /** Angetippte Meldung oder Sprachbefehl "spiele … auf SwissEcho". */
     private fun handle(intent: Intent) {
+        // Aus der Liste der letzten Apps geöffnet käme der alte Auftrag noch einmal.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.action == ACTION_INBOX) player.inboxWanted = true
         if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         intent.getStringExtra(SearchManager.QUERY)?.let(player::playSearch)
     }

@@ -236,6 +236,17 @@ class FlowTest {
         rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow); before.reversed().forEach(r::toggleFollow) }
     }
 
+    /** Eine angetippte Meldung führt von überall in den Posteingang. */
+    @Test
+    fun noticeOpensTheInbox() {
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        rule.runOnUiThread { vm.expanded = true }
+        rule.waitForIdle()
+        rule.runOnUiThread { vm.inboxWanted = true }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("posteingang").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(!vm.expanded && !vm.inboxWanted)
+    }
+
     /** Zum Vorschlagen genügt der Name; für die eigene Liste braucht es eine Adresse. */
     @Test
     fun missingStationOffersTwoClearWays() {

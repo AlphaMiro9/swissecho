@@ -57,7 +57,7 @@ open class App : Application() {
     private fun warm() {
         Podcasts.remember(this)
         // Der Katalog braucht einen Moment; bis die Oberfläche steht, ist er meist schon da.
-        thread(name = "Katalog") { repository }
+        thread(name = "Katalog") { News.schedule(this, repository.podcasts) }
     }
 }
 
@@ -182,6 +182,7 @@ class Repository(private val context: Context, private val settings: Settings, p
     private fun storePodcasts(list: List<Show>) {
         podcasts = list
         prefs.edit().putString("podcasts", Podcasts.toJson(list).toString()).apply()
+        News.schedule(context, list)
     }
 
     /** Zuletzt gehörte Folgen; angezeigt werden nur jene, die noch nicht fertig sind. */

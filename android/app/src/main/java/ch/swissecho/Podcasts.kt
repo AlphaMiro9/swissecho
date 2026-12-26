@@ -80,6 +80,9 @@ data class Started(val url: String, val title: String, val show: String, val ima
 /** Die meistgehörten Podcasts der Schweiz je Thema. Angefragt wird nur das Thema, nichts über den Nutzer. */
 object Podcasts {
     const val COUNT = 50
+
+    /** So viele Folgen je Abo werden nach Neuem abgesucht. */
+    const val LATEST = 8
     private const val FRESH = 6 * 3_600_000L
     private val memory = ConcurrentHashMap<Topic, List<Show>>()
     private val feeds = ConcurrentHashMap<String, String>()
@@ -109,18 +112,18 @@ object Podcasts {
      */
     suspend fun news(shows: List<Show>, seen: Set<String>): List<Pair<Show, Episode>> = coroutineScope {
         val since = System.currentTimeMillis() - 14 * 86_400_000L
-        shows.take(20).map { show -> async { show to Programme.episodes(show, 8).orEmpty() } }.awaitAll().flatMap { (show, list) ->
+        shows.take(20).map { show -> async { show to Programme.episodes(show, LATEST).orEmpty() } }.awaitAll().flatMap { (show, list) ->
             list.filter { it.time > since && it.key !in seen }.take(2).map { show to it }
         }
     }
 
     /**
      * Folgen der letzten 30 Tage aus allen abonnierten Podcasts, neuste zuerst; null, wenn keiner erreichbar ist.
-     * Acht je Podcast, wie bei [news]: So wird jeder Feed nur einmal geholt und nur sein Anfang gelesen.
+     * [LATEST] je Podcast, wie bei [news]: So wird jeder Feed nur einmal geholt und nur sein Anfang gelesen.
      */
     suspend fun inbox(shows: List<Show>): List<Pair<Show, Episode>>? = coroutineScope {
         val since = System.currentTimeMillis() - 30 * 86_400_000L
-        val found = shows.map { show -> async { Programme.episodes(show, 8)?.map { show to it } } }.awaitAll()
+        val found = shows.map { show -> async { Programme.episodes(show, LATEST)?.map { show to it } } }.awaitAll()
         if (found.all { it == null }) null
         else found.filterNotNull().flatten().filter { it.second.time > since }.distinctBy { it.second.key }.sortedByDescending { it.second.time }
     }

@@ -15,16 +15,19 @@ enum class UpdateResult { UPDATED, FAILED }
 object Updater {
     val configured get() = BuildConfig.CATALOG_URL.isNotEmpty() && BuildConfig.CATALOG_KEY.isNotEmpty()
 
-    private const val DAY = 24 * 60 * 60 * 1000L
+    private const val HOUR = 60 * 60 * 1000L
+    private const val DAY = 24 * HOUR
 
-    suspend fun runIfDue(context: Context) {
+    /** Höchstens einmal am Tag, nach einem Fehlschlag frühestens nach einer Stunde wieder. */
+    internal suspend fun runIfDue(context: Context, now: Long = System.currentTimeMillis(), fetch: suspend () -> UpdateResult = { run(context) }) {
         val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
         if (!context.settings.autoUpdate || !configured) return
-        if (System.currentTimeMillis() - prefs.getLong("checked", 0) < DAY) return
-        // Nach einem Fehlschlag beim nächsten Start erneut versuchen.
-        if (run(context) == UpdateResult.UPDATED) {
-            prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
-        }
+        if (context.settings.wifiOnly && context.metered) return
+        // Liegt der letzte Versuch in der Zukunft, wurde die Uhr zurückgestellt.
+        if (now - prefs.getLong("checked", 0) in 0 until DAY) return
+        // Vorher merken: Auch ein abgebrochener Versuch zählt.
+        prefs.edit().putLong("checked", now - DAY + HOUR).apply()
+        if (fetch() == UpdateResult.UPDATED) prefs.edit().putLong("checked", now).apply()
     }
 
     suspend fun run(context: Context): UpdateResult {

@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
@@ -54,10 +55,21 @@ object Alarm {
         manager.cancel(fire)
         if (settings.alarmSnooze != 0L && settings.alarmSnooze <= System.currentTimeMillis()) settings.alarmSnooze = 0
         if (!settings.alarmEnabled && settings.alarmSnooze == 0L) return
-        if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) return
         val regular = if (settings.alarmEnabled) nextAlarm(settings.alarmMinutes, Calendar.getInstance(), settings.alarmDays) else Long.MAX_VALUE
         val next = if (settings.alarmSnooze > 0) minOf(regular, settings.alarmSnooze) else regular
-        manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, open(context)), fire)
+        // Ohne Erlaubnis lieber einige Minuten ungenau als gar nicht.
+        if (exact(context)) manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, open(context)), fire)
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, fire)
+    }
+
+    /** Android 12 kann exakte Wecker verbieten; davor und danach darf die App es immer. */
+    private fun exact(context: Context) =
+        Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    /** Öffnet beim Einschalten die Erlaubnis für exakte Wecker, falls sie fehlt. Danach stellt [BootReceiver] neu. */
+    fun askIfNeeded(context: Context) {
+        if (Build.VERSION.SDK_INT < 31 || exact(context)) return
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     private fun open(context: Context) =

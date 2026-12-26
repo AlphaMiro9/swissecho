@@ -2,6 +2,7 @@ package ch.swissecho.ui
 
 import ch.swissecho.settings
 import ch.swissecho.metered
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.Role
@@ -93,7 +94,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.media3.cast.MediaRouteButton
 import ch.swissecho.Airing
 import ch.swissecho.Episode
 import ch.swissecho.PlayerViewModel
@@ -105,7 +105,8 @@ import ch.swissecho.Show
 import ch.swissecho.downloads
 import ch.swissecho.moment
 import ch.swissecho.playback.CLIP
-import ch.swissecho.playback.PlaybackService
+import ch.swissecho.playback.pickSpeaker
+import ch.swissecho.playback.systemPicksSpeaker
 import ch.swissecho.visuals.AudioFrame
 import ch.swissecho.visuals.NoSignal
 import ch.swissecho.visuals.SoundRing
@@ -163,7 +164,7 @@ fun PlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    PlayerBar(player)
+                    PlayerBar(player) { panel = Panel.CAST }
                     Titles(player, repository) { panel = Panel.PROGRAMME }
                     if (player.clip != null) ClipProgress(player) else Timeline(player)
                     Extras(player, repository, { panel = Panel.SLEEP }) { panel = Panel.MORE }
@@ -172,7 +173,7 @@ fun PlayerScreen(
             }
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PlayerBar(player)
+                PlayerBar(player) { panel = Panel.CAST }
                 Artwork(player, frame, Modifier.weight(1f).fillMaxWidth())
                 Titles(player, repository) { panel = Panel.PROGRAMME }
                 if (player.clip != null) ClipProgress(player) else Timeline(player)
@@ -198,19 +199,35 @@ fun PlayerScreen(
         Panel.EQUALIZER -> EqualizerSheet(player, settings, close)
         Panel.SLEEP -> SleepSheet(player, close)
         Panel.TITLES -> TitlesSheet(repository, close)
+        Panel.CAST -> CastSheet(player, close)
         null -> Unit
     }
 }
 
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun PlayerBar(player: PlayerViewModel) {
+private fun PlayerBar(player: PlayerViewModel, onCast: () -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val on = player.castName.isNotEmpty()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { player.expanded = false }) {
-            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), Modifier.size(32.dp), tint = colors.onSurface)
         }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.size(48.dp)) { if (PlaybackService.castAvailable) MediaRouteButton() }
+        Text(
+            player.castName, Modifier.weight(1f).padding(start = 16.dp, end = 4.dp), color = colors.onSurface,
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(
+            onClick = {
+                if (systemPicksSpeaker && !on) {
+                    pickSpeaker(context, player::castTo) { Toast.makeText(context, R.string.cast_failed, Toast.LENGTH_SHORT).show() }
+                } else {
+                    onCast()
+                }
+            },
+        ) {
+            Icon(painterResource(if (on) R.drawable.ic_cast_on else R.drawable.ic_cast), stringResource(R.string.cast), tint = colors.onSurface)
+        }
     }
 }
 

@@ -45,11 +45,15 @@
     <string name="check_now">Controllar ussa</string>
     <string name="update_ok">Glista actualisada</string>
     <string name="update_failed">L\'actualisaziun n\'è betg reussida</string>
-    <string name="report">Annunziar in emettur che manca</string>
-    <string name="report_text">Memorisescha el tar tai u annunzia el sin GitHub. Ti dovras in conto da GitHub.</string>
-    <string name="report_github">Annunziar sin GitHub</string>
+    <string name="report">Manca in emettur?</string>
     <string name="station_name">Num da l\'emettur</string>
-    <string name="station_url">Adressa dal stream (https://…)</string>
+    <string name="station_url">Adressa dal stream (facultativ)</string>
+    <string name="station_url_hint">Stat per il pli sin la website da l’emettur</string>
+    <string name="missing_mine">Agiuntar mo per mai</string>
+    <string name="missing_mine_text">Cumpara immediat en tia glista. Dovra l’adressa dal stream.</string>
+    <string name="missing_all">Proponer per tuts</string>
+    <string name="missing_all_text">Il num basta. Avra GitHub, là dovras ti in conto.</string>
+    <string name="missing_added">%s tutga ussa tar tes emetturs</string>
     <string name="try_station">Empruvar</string>
     <string name="save">Memorisar</string>
     <string name="share">Parter</string>
@@ -213,4 +217,12 @@
     <string name="topic_kids">Uffants e famiglia</string>
     <string name="topic_tech">Tecnologia</string>
     <string name="retry">Empruvar danovamain</string>
+    <string name="cast">Far ir sin Chromecast</string>
+    <string name="cast_on">Va sin %s</string>
+    <string name="cast_searching">Tschertga apparats en tes WLAN …</string>
+    <string name="cast_hint">È l’apparat envidà ed en il medem WLAN?</string>
+    <string name="cast_back">Enavos sin il telefonin</string>
+    <string name="cast_ended">%s è deconnectà</string>
+    <string name="cast_unsupported">Registraziuns van mo sin il telefonin</string>
+    <string name="cast_failed">Tscherna da l’apparat betg pussaivla uss</string>
 </resources>

@@ -15,6 +15,7 @@ description: |
 
   Auf Deutsch, Französisch, Italienisch, Rätoromanisch und Englisch.
 tags: [radio, podcast, switzerland, schweiz, music, news, privacy]
+license: GPL-3.0-or-later
 icon: design/app-icon-512.png
 images:
   - store-listing/de-DE/phone/01-stations.jpg

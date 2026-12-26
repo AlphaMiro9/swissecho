@@ -109,7 +109,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
-    implementation("androidx.media3:media3-cast:1.11.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")

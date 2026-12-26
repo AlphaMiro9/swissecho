@@ -14,5 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "SwissEcho"
 include(":app")
-// Nur zum Erzeugen des Startprofils, siehe README.
+// Nur zum Erzeugen des Startprofils, siehe CLAUDE.md.
 if (providers.gradleProperty("profile").isPresent) include(":profile")

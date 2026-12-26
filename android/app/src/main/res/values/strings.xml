@@ -45,11 +45,15 @@
     <string name="check_now">Check now</string>
     <string name="update_ok">Station list updated</string>
     <string name="update_failed">Update failed</string>
-    <string name="report">Report a missing station</string>
-    <string name="report_text">Save it for yourself or report it on GitHub. You need a GitHub account for that.</string>
-    <string name="report_github">Report on GitHub</string>
+    <string name="report">Station missing?</string>
     <string name="station_name">Station name</string>
-    <string name="station_url">Stream address (https://…)</string>
+    <string name="station_url">Stream address (optional)</string>
+    <string name="station_url_hint">Usually found on the station’s website</string>
+    <string name="missing_mine">Add just for me</string>
+    <string name="missing_mine_text">Appears in your list right away. Needs the stream address.</string>
+    <string name="missing_all">Suggest for everyone</string>
+    <string name="missing_all_text">The name is enough. Opens GitHub, you need an account there.</string>
+    <string name="missing_added">%s has been added to your stations</string>
     <string name="try_station">Try</string>
     <string name="save">Save</string>
     <string name="share">Share</string>
@@ -214,4 +218,12 @@
     <string name="topic_kids">Kids &amp; family</string>
     <string name="topic_tech">Technology</string>
     <string name="retry">Try again</string>
+    <string name="cast">Play on Chromecast</string>
+    <string name="cast_on">Playing on %s</string>
+    <string name="cast_searching">Looking for devices on your Wi-Fi…</string>
+    <string name="cast_hint">Is the device switched on and on the same Wi-Fi?</string>
+    <string name="cast_back">Back to this phone</string>
+    <string name="cast_ended">%s disconnected</string>
+    <string name="cast_unsupported">Recordings only play on this phone</string>
+    <string name="cast_failed">Device selection is not available right now</string>
 </resources>

@@ -9,7 +9,9 @@ import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -43,7 +46,6 @@ import org.junit.runner.RunWith
 class FlowTest {
     init {
         ch.swissecho.visuals.motion = false
-        ch.swissecho.playback.PlaybackService.castButton = false
     }
 
     @get:Rule
@@ -159,6 +161,30 @@ class FlowTest {
         rule.runOnUiThread { r.clearAway("https://example.org/0-1.mp3") }
         rule.waitUntil(5000) { rule.onAllNodesWithText("Folge 0-1", substring = true).fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow); before.reversed().forEach(r::toggleFollow) }
+    }
+
+    /** Zum Vorschlagen genügt der Name; für die eigene Liste braucht es eine Adresse. */
+    @Test
+    fun missingStationOffersTwoClearWays() {
+        val r = context.repository
+        val before = r.ownCount
+        rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+        // Der Eintrag kann unter der schwebenden Leiste liegen.
+        rule.onNodeWithText(text(R.string.report)).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(5000) { rule.onAllNodesWithText(text(R.string.missing_mine)).fetchSemanticsNodes().isNotEmpty() }
+        val mine = rule.onNodeWithText(text(R.string.missing_mine))
+        val everyone = rule.onNodeWithText(text(R.string.missing_all))
+        everyone.assertIsNotEnabled()
+        rule.onNode(hasSetTextAction() and hasText(text(R.string.station_name))).performTextInput("Radio Nord")
+        everyone.assertIsEnabled()
+        mine.assertIsNotEnabled()
+        rule.onNode(hasSetTextAction() and hasText(text(R.string.station_url))).performTextInput("nord.example.org/live")
+        mine.assertIsEnabled()
+        mine.performScrollTo().performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText(text(R.string.missing_mine)).fetchSemanticsNodes().isEmpty() }
+        assertEquals(before + 1, r.ownCount)
+        assertEquals("https://nord.example.org/live", r.all.first { it.name == "Radio Nord" }.url)
+        rule.runOnUiThread { r.clearOwn() }
     }
 
     @Test

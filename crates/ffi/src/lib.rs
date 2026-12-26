@@ -287,3 +287,142 @@ impl Analyzer {
         Frame { bass: f.bass, mid: f.mid, high: f.high, beat: f.beat }
     }
 }
+
+#[derive(uniffi::Enum)]
+pub enum CastPhase {
+    Connecting,
+    Idle,
+    Loading,
+    Playing,
+    Paused,
+    Ended,
+    Failed,
+    Closed,
+}
+
+#[derive(uniffi::Record)]
+pub struct CastMedia {
+    pub url: String,
+    pub content_type: String,
+    pub title: String,
+    pub subtitle: String,
+    pub image: String,
+    pub live: bool,
+    pub position: f64,
+    pub speed: f64,
+}
+
+#[derive(uniffi::Record)]
+pub struct CastStatus {
+    pub phase: CastPhase,
+    pub position: f64,
+    pub duration: f64,
+    pub speed: f64,
+    pub volume: f64,
+    pub muted: bool,
+    pub fixed_volume: bool,
+}
+
+/// Gespräch mit einem Chromecast; Kotlin trägt nur die Bytes hin und her.
+#[derive(uniffi::Object)]
+pub struct CastTalk(Mutex<core::cast::Cast>);
+
+impl CastTalk {
+    fn talk(&self) -> std::sync::MutexGuard<'_, core::cast::Cast> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl CastTalk {
+    /// `resume`: Sitzung vor einem Verbindungsabbruch.
+    #[uniffi::constructor]
+    pub fn new(resume: Option<String>) -> Self {
+        CastTalk(Mutex::new(core::cast::Cast::new(resume)))
+    }
+
+    /// Falsch, wenn die Gegenseite kein Chromecast ist.
+    pub fn feed(&self, bytes: Vec<u8>) -> bool {
+        self.talk().feed(&bytes).is_ok()
+    }
+
+    pub fn output(&self) -> Vec<u8> {
+        self.talk().output()
+    }
+
+    pub fn session(&self) -> Option<String> {
+        self.talk().session()
+    }
+
+    pub fn status(&self) -> CastStatus {
+        use core::cast::Phase;
+        let s = self.talk().status();
+        CastStatus {
+            phase: match s.phase {
+                Phase::Connecting => CastPhase::Connecting,
+                Phase::Idle => CastPhase::Idle,
+                Phase::Loading => CastPhase::Loading,
+                Phase::Playing => CastPhase::Playing,
+                Phase::Paused => CastPhase::Paused,
+                Phase::Ended => CastPhase::Ended,
+                Phase::Failed => CastPhase::Failed,
+                Phase::Closed => CastPhase::Closed,
+            },
+            position: s.position,
+            duration: s.duration,
+            speed: s.speed,
+            volume: s.volume,
+            muted: s.muted,
+            fixed_volume: s.fixed_volume,
+        }
+    }
+
+    pub fn load(&self, media: CastMedia) {
+        self.talk().load(core::cast::Media {
+            url: media.url,
+            content_type: media.content_type,
+            title: media.title,
+            subtitle: media.subtitle,
+            image: media.image,
+            live: media.live,
+            position: media.position,
+            speed: media.speed,
+        });
+    }
+
+    pub fn ping(&self) {
+        self.talk().ping();
+    }
+
+    pub fn play(&self) {
+        self.talk().play();
+    }
+
+    pub fn pause(&self) {
+        self.talk().pause();
+    }
+
+    pub fn stop(&self) {
+        self.talk().stop();
+    }
+
+    pub fn seek(&self, seconds: f64) {
+        self.talk().seek(seconds);
+    }
+
+    pub fn speed(&self, rate: f64) {
+        self.talk().speed(rate);
+    }
+
+    pub fn volume(&self, level: f64) {
+        self.talk().volume(level);
+    }
+
+    pub fn mute(&self, muted: bool) {
+        self.talk().mute(muted);
+    }
+
+    pub fn end(&self) {
+        self.talk().end();
+    }
+}

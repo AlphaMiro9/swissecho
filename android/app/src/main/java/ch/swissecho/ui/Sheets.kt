@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,8 @@ import ch.swissecho.Episode
 import ch.swissecho.Played
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.Programme
+import ch.swissecho.playback.Speaker
+import ch.swissecho.playback.SpeakerSearch
 import ch.swissecho.R
 import ch.swissecho.Repository
 import ch.swissecho.Settings
@@ -126,7 +129,7 @@ fun EqualizerSheet(player: PlayerViewModel, settings: Settings, close: () -> Uni
 }
 
 /** Blätter, die der Player öffnen kann. */
-enum class Panel { MORE, PROGRAMME, EQUALIZER, TITLES, SLEEP }
+enum class Panel { MORE, PROGRAMME, EQUALIZER, TITLES, SLEEP, CAST }
 
 @Composable
 private fun SheetTitle(text: String, modifier: Modifier = Modifier) {
@@ -183,6 +186,33 @@ fun SleepSheet(player: PlayerViewModel, close: () -> Unit) {
                         Text(if (minutes == 0) stringResource(R.string.off) else stringResource(R.string.minutes, minutes))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Geräte im WLAN zum Antippen, oder zurück aufs Handy. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CastSheet(player: PlayerViewModel, close: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            if (player.castName.isNotEmpty()) {
+                SheetTitle(stringResource(R.string.cast_on, player.castName))
+                Entry(R.drawable.ic_cast, stringResource(R.string.cast_back)) { player.castTo(null); close() }
+                return@Column
+            }
+            val context = LocalContext.current
+            var found by remember { mutableStateOf(emptyList<Speaker>()) }
+            DisposableEffect(Unit) {
+                val search = SpeakerSearch(context) { found = it }
+                onDispose { search.stop() }
+            }
+            SheetTitle(stringResource(R.string.cast))
+            found.forEach { speaker -> Entry(R.drawable.ic_cast, speaker.name) { player.castTo(speaker); close() } }
+            if (found.isEmpty()) {
+                Text(stringResource(R.string.cast_searching), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.cast_hint), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

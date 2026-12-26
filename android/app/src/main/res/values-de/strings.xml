@@ -45,11 +45,15 @@
     <string name="check_now">Jetzt prüfen</string>
     <string name="update_ok">Senderliste aktualisiert</string>
     <string name="update_failed">Aktualisierung fehlgeschlagen</string>
-    <string name="report">Fehlenden Sender melden</string>
-    <string name="report_text">Speichere ihn bei dir oder melde ihn auf GitHub. Dafür brauchst du ein GitHub-Konto.</string>
-    <string name="report_github">Auf GitHub melden</string>
+    <string name="report">Sender fehlt?</string>
     <string name="station_name">Name des Senders</string>
-    <string name="station_url">Adresse des Streams (https://…)</string>
+    <string name="station_url">Adresse des Streams (freiwillig)</string>
+    <string name="station_url_hint">Steht meist auf der Website des Senders</string>
+    <string name="missing_mine">Nur für mich hinzufügen</string>
+    <string name="missing_mine_text">Steht sofort in deiner Liste. Braucht die Adresse des Streams.</string>
+    <string name="missing_all">Für alle vorschlagen</string>
+    <string name="missing_all_text">Der Name genügt. Öffnet GitHub, dort brauchst du ein Konto.</string>
+    <string name="missing_added">%s gehört jetzt zu deinen Sendern</string>
     <string name="try_station">Testen</string>
     <string name="save">Speichern</string>
     <string name="share">Teilen</string>
@@ -213,4 +217,12 @@
     <string name="topic_kids">Kinder &amp; Familie</string>
     <string name="topic_tech">Technologie</string>
     <string name="retry">Nochmals versuchen</string>
+    <string name="cast">Auf Chromecast abspielen</string>
+    <string name="cast_on">Spielt auf %s</string>
+    <string name="cast_searching">Suche Geräte in deinem WLAN …</string>
+    <string name="cast_hint">Ist das Gerät eingeschaltet und im selben WLAN?</string>
+    <string name="cast_back">Zurück aufs Handy</string>
+    <string name="cast_ended">%s ist getrennt</string>
+    <string name="cast_unsupported">Aufnahmen spielen nur auf dem Handy</string>
+    <string name="cast_failed">Geräteauswahl gerade nicht möglich</string>
 </resources>

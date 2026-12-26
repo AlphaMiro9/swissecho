@@ -45,11 +45,15 @@
     <string name="check_now">Vérifier</string>
     <string name="update_ok">Liste mise à jour</string>
     <string name="update_failed">Échec de la mise à jour</string>
-    <string name="report">Signaler une station manquante</string>
-    <string name="report_text">Enregistre-la chez toi ou signale-la sur GitHub. Il te faut un compte GitHub.</string>
-    <string name="report_github">Signaler sur GitHub</string>
+    <string name="report">Une station manque?</string>
     <string name="station_name">Nom de la station</string>
-    <string name="station_url">Adresse du flux (https://…)</string>
+    <string name="station_url">Adresse du flux (facultatif)</string>
+    <string name="station_url_hint">Souvent indiquée sur le site de la station</string>
+    <string name="missing_mine">Ajouter juste pour moi</string>
+    <string name="missing_mine_text">Apparaît tout de suite dans ta liste. Il faut l’adresse du flux.</string>
+    <string name="missing_all">Proposer pour tout le monde</string>
+    <string name="missing_all_text">Le nom suffit. Ouvre GitHub, il t’y faut un compte.</string>
+    <string name="missing_added">%s fait maintenant partie de tes stations</string>
     <string name="try_station">Essayer</string>
     <string name="save">Enregistrer</string>
     <string name="share">Partager</string>
@@ -213,4 +217,12 @@
     <string name="topic_kids">Enfants et famille</string>
     <string name="topic_tech">Technologie</string>
     <string name="retry">Réessayer</string>
+    <string name="cast">Lire sur Chromecast</string>
+    <string name="cast_on">Lecture sur %s</string>
+    <string name="cast_searching">Recherche d’appareils sur ton Wi-Fi…</string>
+    <string name="cast_hint">L’appareil est-il allumé et sur le même Wi-Fi ?</string>
+    <string name="cast_back">Revenir au téléphone</string>
+    <string name="cast_ended">%s est déconnecté</string>
+    <string name="cast_unsupported">Les enregistrements ne sont lus que sur le téléphone</string>
+    <string name="cast_failed">Choix de l’appareil impossible pour le moment</string>
 </resources>

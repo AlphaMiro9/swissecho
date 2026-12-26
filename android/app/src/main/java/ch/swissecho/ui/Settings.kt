@@ -3,6 +3,14 @@ package ch.swissecho.ui
 import androidx.core.net.toUri
 import android.widget.Toast
 import ch.swissecho.reportLink
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.alpha
+import ch.swissecho.streamAddress
 import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
@@ -312,7 +320,7 @@ internal fun AlarmCard(player: PlayerViewModel, repository: Repository, settings
 fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Settings, back: () -> Unit, bottom: Dp, modifier: Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var reporting by remember { mutableStateOf(false) }
+    var reporting by rememberSaveable { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateResult?>(null) }
     Column(modifier.verticalScroll(rememberScrollState())) {
@@ -394,7 +402,7 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
         Spacer(Modifier.height(bottom + 16.dp))
     }
     if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, repository::clearOwn)
-    if (reporting) ReportDialog(player, repository) { reporting = false }
+    if (reporting) MissingSheet(player, repository) { reporting = false }
 }
 
 @androidx.annotation.RequiresApi(33)
@@ -518,40 +526,61 @@ private fun Backup(repository: Repository) {
     }
 }
 
-/** Fehlenden Sender testen, bei sich speichern oder auf GitHub melden. */
+/** Ein Sender fehlt: für sich selbst hinzufügen oder auf GitHub für alle vorschlagen. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportDialog(player: PlayerViewModel, repository: Repository, close: () -> Unit) {
+private fun MissingSheet(player: PlayerViewModel, repository: Repository, close: () -> Unit) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    val address = url.trim()
-    val valid = name.isNotBlank() && (address.startsWith("https://") || address.startsWith("http://"))
+    var name by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    val named = name.isNotBlank()
+    val address = streamAddress(url)
+    val added = stringResource(R.string.missing_added, name.trim())
     fun station() = repository.customStation(name.trim(), address)
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.report)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.report_text))
-                OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.station_name)) }, singleLine = true)
-                OutlinedTextField(url, { url = it.take(500) }, label = { Text(stringResource(R.string.station_url)) }, singleLine = true)
-                Row {
-                    TextButton(onClick = { player.tryStation(station()) }, enabled = valid) {
-                        Text(stringResource(R.string.try_station))
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.report), Modifier.padding(horizontal = 8.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            OutlinedTextField(
+                name, { name = it.take(80) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.station_name)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+            )
+            OutlinedTextField(
+                url, { url = it.take(500) }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.station_url)) }, singleLine = true,
+                supportingText = { Text(stringResource(R.string.station_url_hint)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                trailingIcon = if (address.isEmpty()) null else {
+                    {
+                        IconButton({ player.tryStation(repository.customStation(name.trim().ifEmpty { address }, address)) }) {
+                            Icon(painterResource(R.drawable.ic_play), stringResource(R.string.try_station))
+                        }
                     }
-                    TextButton(enabled = valid, onClick = {
-                        val link = reportLink(station().id, name.trim(), address)
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
-                            .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
-                    }) { Text(stringResource(R.string.report_github)) }
+                },
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Choice(R.drawable.ic_heart_outline, stringResource(R.string.missing_mine), stringResource(R.string.missing_mine_text), Edge.TOP, named && address.isNotEmpty()) {
+                    repository.saveOwn(station())
+                    Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
+                    close()
+                }
+                // Den Namen kennt jeder, die Adresse kaum jemand: Zum Vorschlagen genügt er.
+                Choice(R.drawable.ic_share, stringResource(R.string.missing_all), stringResource(R.string.missing_all_text), Edge.BOTTOM, named) {
+                    val link = reportLink(station().id, name.trim(), address)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
+                        .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = valid, onClick = { repository.saveOwn(station()); close() }) {
-                Text(stringResource(R.string.save))
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
-    )
+        }
+    }
 }
+
+/** Ein Weg zur Auswahl; blass, solange noch etwas dafür fehlt. */
+@Composable
+private fun Choice(@DrawableRes icon: Int, title: String, detail: String, edge: Edge, enabled: Boolean, onClick: () -> Unit) =
+    Box(Modifier.alpha(if (enabled) 1f else 0.7f)) {
+        Item(icon, title, detail, edge, Modifier.clickable(enabled, role = Role.Button, onClick = onClick))
+    }

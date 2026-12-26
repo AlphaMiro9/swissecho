@@ -1,6 +1,6 @@
 # Datenschutzerklärung SwissEcho
 
-Stand: 25. Dezember 2026. Fragen dazu beantworten wir über die [Issues auf GitHub](https://github.com/AlphaMiro9/swissecho/issues).
+Stand: 26. Dezember 2026. Fragen dazu beantworten wir über die [Issues auf GitHub](https://github.com/AlphaMiro9/swissecho/issues).
 
 ## Kurz gesagt
 
@@ -27,7 +27,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext) | Apple (itunes.apple.com, mzstatic.com) |
 | Podcast-Folgen; bei abonnierten Podcasts fragt die App beim Öffnen nach neuen Folgen | Server des jeweiligen Podcasts |
 | Neue Senderliste, höchstens einmal täglich; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
-| Chromecast, falls du es benutzt | Google |
+| Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast |
 
 Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst.
 

@@ -11,3 +11,12 @@ fun reportLink(id: String, name: String, url: String): String {
     val body = "```toml\n[[add]]\nid = \"${quoted(id)}\"\nname = \"${quoted(name)}\"\nurl = \"${quoted(url)}\"\n```\n"
     return "$ISSUES?title=${encoded("Fehlender Sender: $name")}&body=${encoded(body)}"
 }
+
+/** Was als Stream-Adresse eingetippt wurde, mit ergänztem «https://»; leer, wenn es keine Adresse ist. */
+fun streamAddress(text: String): String {
+    val address = text.trim()
+    val full = if ("://" in address) address else "https://$address"
+    val host = full.substringAfter("://").substringBefore('/').substringBefore(':')
+    val web = full.startsWith("https://") || full.startsWith("http://")
+    return if (web && '.' in host.trim('.') && full.none(Char::isWhitespace)) full else ""
+}

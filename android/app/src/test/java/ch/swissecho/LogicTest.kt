@@ -164,6 +164,13 @@ class LogicTest {
     }
 
     @Test
+    fun streamAddressForgivesAMissingScheme() {
+        assertEquals("https://radio.ch/live", streamAddress(" radio.ch/live "))
+        assertEquals("http://radio.ch:8000/live", streamAddress("http://radio.ch:8000/live"))
+        for (wrong in listOf("", "Radio Nord", "radio", "ftp://radio.ch/x", "https://", "radio.")) assertEquals(wrong, "", streamAddress(wrong))
+    }
+
+    @Test
     fun scrollLinesAndItemsAgree() {
         for (columns in 1..5) for (line in 0..50) assertEquals(line, lineOf(itemAt(line, columns), columns))
         assertEquals(1f, Window(90f, 10f, 100).place, 0f)

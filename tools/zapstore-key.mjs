@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Erzeugt den Nostr-Schlüssel, mit dem GitHub neue Versionen im Zapstore veröffentlicht. Der geheime Teil geht direkt
 // ins GitHub-Secret ZAPSTORE_SIGN_WITH und wird nie gezeigt oder gespeichert; ausgegeben wird nur der öffentliche (npub).
-// Einmal vom Entwickler selbst zu starten, siehe README.md. Ein neuer Lauf ersetzt den Schlüssel.
+// Einmal vom Entwickler selbst zu starten, siehe CLAUDE.md. Ein neuer Lauf ersetzt den Schlüssel.
 import { createECDH } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';

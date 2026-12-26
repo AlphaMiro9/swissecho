@@ -1,6 +1,5 @@
 package ch.swissecho.playback
 
-import androidx.annotation.VisibleForTesting
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -14,7 +13,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.snapshotFlow
-import androidx.media3.cast.CastPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
@@ -83,6 +81,9 @@ const val COMMAND_FAVORITE = "ch.swissecho.FAVORITE"
 /** Schaltet den Schlaftimer von aussen weiter: 30, 60 Minuten, aus. */
 const val COMMAND_NAP = "ch.swissecho.NAP"
 const val COMMAND_SNOOZE = "ch.swissecho.SNOOZE"
+
+/** Auf den mitgegebenen Chromecast wechseln; ohne Gerät zurück aufs Handy. */
+const val COMMAND_CAST = "ch.swissecho.CAST"
 const val EXTRA_MINUTES = "minutes"
 const val EXTRA_SECONDS = "seconds"
 const val EXTRA_SHIFT = "shift"
@@ -92,6 +93,9 @@ const val EXTRA_RECORDING = "recording"
 const val EXTRA_SONG = "song"
 const val EXTRA_BLOCKED = "blocked"
 const val EXTRA_ALARM = "alarm"
+
+/** Name des Chromecasts, auf dem es gerade spielt; sonst leer. */
+const val EXTRA_CAST = "cast"
 
 /** Podcast-Folgen und Aufnahmen tragen diese Kennung vor ihrer Adresse. */
 const val CLIP = "clip:"
@@ -307,13 +311,6 @@ class PlaybackService : MediaLibraryService() {
                 resetRetry()
             }
             swapping = false
-            if (events.contains(Player.EVENT_DEVICE_INFO_CHANGED) && remote(player)) {
-                // Auf dem Chromecast läuft der Stream dort, nicht hier.
-                recorder.stop()
-                timeshift.close()
-                shift = 0.0
-                publish()
-            }
             if (player.isPlaying) resetRetry()
             // Der Vorrat zum Zurückspulen beginnt mit dem Abspielen.
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
@@ -530,19 +527,14 @@ class PlaybackService : MediaLibraryService() {
             .build()
         local.audioSessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
         tone = Tone(local.audioSessionId).also { it.apply(parseGains(settings.equalizer)) }
-        // Ohne Google-Dienste gibt es kein Chromecast; dann spielt nur das Gerät selbst.
-        val player: Player = runCatching { CastPlayer.Builder(this).setLocalPlayer(local).build() }
-            .onSuccess { castFound = true }
-            .onFailure { Log.i("SwissEcho", "Ohne Chromecast: ${it.message}") }
-            .getOrDefault(local)
-        player.addListener(watcher)
+        local.addListener(watcher)
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        session = MediaLibrarySession.Builder(this, player, Callback()).setSessionActivity(open).build()
+        session = MediaLibrarySession.Builder(this, local, Callback()).setSessionActivity(open).build()
         addSession(session!!)
         scope.launch { snapshotFlow { repository.favorites }.collect { showButtons() } }
-        scope.launch { snapshotFlow { settings.speed }.drop(1).collect { if (clip(player)) player.setPlaybackSpeed(it / 100f) } }
+        scope.launch { snapshotFlow { settings.speed }.drop(1).collect { session?.player?.let { p -> if (clip(p)) p.setPlaybackSpeed(it / 100f) } } }
         // Beide Einstellungen gelten sofort, auch für den laufenden Sender.
         scope.launch { snapshotFlow { settings.wifiOnly to settings.quality }.drop(1).collect { networkChanged() } }
     }
@@ -594,6 +586,8 @@ class PlaybackService : MediaLibraryService() {
                 }
                 ACTION_ALARM -> {
                     if (alarming) endAlarm()
+                    // Wecken muss das Handy am Bett, nicht der Lautsprecher im Wohnzimmer.
+                    castTo(null)
                     alarming = true
                     // Ein Schlaftimer vom Vorabend soll den Wecker nicht abstellen.
                     setSleep(0)
@@ -614,6 +608,71 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** Auf welchem Chromecast es spielt. */
+    private var speaker: Speaker? = null
+
+    private fun castTo(target: Speaker?) {
+        if (target == null) return move(local, false)
+        speaker = target
+        move(
+            CastOutput(
+                this, target,
+                onEnd = {
+                    if (session?.player !== local) {
+                        Toast.makeText(this, getString(R.string.cast_ended, target.name), Toast.LENGTH_SHORT).show()
+                        // Leise weiterwarten, statt unerwartet auf dem Handy loszulegen.
+                        move(local, false)
+                    }
+                },
+                onUnsupported = {
+                    handler.post {
+                        if (session?.player === local) return@post
+                        Toast.makeText(this, R.string.cast_unsupported, Toast.LENGTH_SHORT).show()
+                        move(local, false)
+                    }
+                },
+            ),
+            session?.player?.playWhenReady == true,
+        )
+    }
+
+    /** Übergibt, was gerade läuft, an [next]. */
+    private fun move(next: Player, play: Boolean) {
+        val session = session ?: return
+        val last = session.player
+        if (last === next) return
+        val items = List(last.mediaItemCount, last::getMediaItemAt)
+        val index = last.currentMediaItemIndex
+        val position = if (clip(last)) last.currentPosition else C.TIME_UNSET
+        rememberPosition(last.currentMediaItem, last.currentPosition, last.duration)
+        // Der Vorrat zum Zurückspulen und die Aufnahme gehören zum Stream auf dem Handy.
+        recorder.stop()
+        handler.removeCallbacks(pauseLimit)
+        if (awake.isHeld) awake.release()
+        timeshift.close()
+        shift = 0.0
+        pausedAt = 0
+        resetRetry()
+        last.removeListener(watcher)
+        next.addListener(watcher)
+        session.player = next
+        if (next === local) speaker = null
+        if (last === local) {
+            last.pause()
+            last.stop()
+            last.clearMediaItems()
+        } else {
+            last.release()
+        }
+        if (items.isNotEmpty()) {
+            next.setMediaItems(items, index, position)
+            next.playWhenReady = play
+            if (play) next.prepare()
+        }
+        publish()
+        showButtons()
     }
 
     /** Lauter in kleinen Schritten, damit niemand aus dem Schlaf schreckt. */
@@ -803,6 +862,7 @@ class PlaybackService : MediaLibraryService() {
                 putString(EXTRA_SONG, song)
                 putBoolean(EXTRA_BLOCKED, blocked)
                 putBoolean(EXTRA_ALARM, alarming)
+                putString(EXTRA_CAST, speaker?.name.orEmpty())
             },
         )
     }
@@ -842,7 +902,8 @@ class PlaybackService : MediaLibraryService() {
         learning.save()
         session?.run {
             RadioWidget.rest(this@PlaybackService)
-            player.release()
+            if (player !== local) player.release()
+            local.release()
             release()
         }
         timeshift.close()
@@ -860,7 +921,12 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(COMMAND_FAVORITE, Bundle.EMPTY))
                 .add(SessionCommand(COMMAND_NAP, Bundle.EMPTY))
                 .add(SessionCommand(COMMAND_SNOOZE, Bundle.EMPTY))
-                .apply { if (controller.packageName == packageName) add(SessionCommand(COMMAND_RECORD, Bundle.EMPTY)) }
+                .apply {
+                    if (controller.packageName == packageName) {
+                        add(SessionCommand(COMMAND_RECORD, Bundle.EMPTY))
+                        add(SessionCommand(COMMAND_CAST, Bundle.EMPTY))
+                    }
+                }
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(commands)
@@ -884,6 +950,7 @@ class PlaybackService : MediaLibraryService() {
                 COMMAND_NAP -> if (session.player.playWhenReady) setSleep(nextNap(sleepMinutes))
                 COMMAND_SNOOZE -> snooze()
                 COMMAND_RECORD -> toggleRecording()
+                COMMAND_CAST -> castTo(if (args.isEmpty) null else Speaker(args))
                 COMMAND_EQUALIZER -> tone?.apply(parseGains(settings.equalizer))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1062,15 +1129,5 @@ class PlaybackService : MediaLibraryService() {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
         )
-
-        /** Ob der Chromecast-Knopf angezeigt werden kann. */
-        val castAvailable get() = castFound && castButton
-
-        @Volatile
-        private var castFound = false
-
-        /** Bedientests räumen ausserhalb des Hauptthreads auf; das verträgt der Chromecast-Knopf nicht. */
-        @VisibleForTesting
-        var castButton = true
     }
 }

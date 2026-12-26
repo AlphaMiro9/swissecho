@@ -19,6 +19,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import ch.swissecho.playback.CLIP
+import ch.swissecho.playback.COMMAND_CAST
 import ch.swissecho.playback.COMMAND_EQUALIZER
 import ch.swissecho.playback.COMMAND_JUMP
 import ch.swissecho.playback.COMMAND_LIVE
@@ -28,6 +29,7 @@ import ch.swissecho.playback.COMMAND_SNOOZE
 import ch.swissecho.playback.EXTRA_ALARM
 import ch.swissecho.playback.EXTRA_BLOCKED
 import ch.swissecho.playback.EXTRA_CAN_SHIFT
+import ch.swissecho.playback.EXTRA_CAST
 import ch.swissecho.playback.EXTRA_MINUTES
 import ch.swissecho.playback.EXTRA_RECORDING
 import ch.swissecho.playback.EXTRA_SECONDS
@@ -36,6 +38,7 @@ import ch.swissecho.playback.EXTRA_SINCE
 import ch.swissecho.playback.EXTRA_SONG
 import ch.swissecho.playback.PlaybackService
 import ch.swissecho.playback.REWIND_SECONDS
+import ch.swissecho.playback.Speaker
 import ch.swissecho.playback.around
 import ch.swissecho.playback.toMediaItem
 import com.google.common.util.concurrent.MoreExecutors
@@ -87,6 +90,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Der Wecker läutet gerade. */
     var alarming by mutableStateOf(false)
+        private set
+
+    /** Name des Chromecasts, auf dem es spielt; sonst leer. */
+    var castName by mutableStateOf("")
         private set
 
     /** Läuft eine Folge oder Aufnahme statt eines Senders? */
@@ -148,6 +155,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         song = extras.getString(EXTRA_SONG).orEmpty()
         blocked = extras.getBoolean(EXTRA_BLOCKED)
         alarming = extras.getBoolean(EXTRA_ALARM)
+        castName = extras.getString(EXTRA_CAST).orEmpty()
     }
 
     private fun sync(player: Player) {
@@ -233,6 +241,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun goLive() {
         controller?.sendCustomCommand(SessionCommand(COMMAND_LIVE, Bundle.EMPTY), Bundle.EMPTY)
+    }
+
+    /** Spielt auf [speaker] weiter; null holt den Ton zurück aufs Handy, dort angehalten. */
+    fun castTo(speaker: Speaker?) {
+        controller?.sendCustomCommand(SessionCommand(COMMAND_CAST, Bundle.EMPTY), speaker?.bundle() ?: Bundle.EMPTY)
     }
 
     fun toggleRecording() {

@@ -45,11 +45,15 @@
     <string name="check_now">Controlla ora</string>
     <string name="update_ok">Elenco aggiornato</string>
     <string name="update_failed">Aggiornamento fallito</string>
-    <string name="report">Segnala una stazione mancante</string>
-    <string name="report_text">Salvala per te o segnalala su GitHub. Ti serve un account GitHub.</string>
-    <string name="report_github">Segnala su GitHub</string>
+    <string name="report">Manca una stazione?</string>
     <string name="station_name">Nome della stazione</string>
-    <string name="station_url">Indirizzo del flusso (https://…)</string>
+    <string name="station_url">Indirizzo del flusso (facoltativo)</string>
+    <string name="station_url_hint">Di solito è sul sito della stazione</string>
+    <string name="missing_mine">Aggiungi solo per me</string>
+    <string name="missing_mine_text">Appare subito nella tua lista. Serve l’indirizzo del flusso.</string>
+    <string name="missing_all">Proponi per tutti</string>
+    <string name="missing_all_text">Basta il nome. Apre GitHub, lì ti serve un account.</string>
+    <string name="missing_added">%s ora è tra le tue stazioni</string>
     <string name="try_station">Prova</string>
     <string name="save">Salva</string>
     <string name="share">Condividi</string>
@@ -213,4 +217,12 @@
     <string name="topic_kids">Bambini e famiglia</string>
     <string name="topic_tech">Tecnologia</string>
     <string name="retry">Riprova</string>
+    <string name="cast">Riproduci su Chromecast</string>
+    <string name="cast_on">In riproduzione su %s</string>
+    <string name="cast_searching">Cerco dispositivi nella tua rete Wi-Fi…</string>
+    <string name="cast_hint">Il dispositivo è acceso e nella stessa rete Wi-Fi?</string>
+    <string name="cast_back">Torna al telefono</string>
+    <string name="cast_ended">%s è disconnesso</string>
+    <string name="cast_unsupported">Le registrazioni si ascoltano solo sul telefono</string>
+    <string name="cast_failed">Scelta del dispositivo al momento non possibile</string>
 </resources>

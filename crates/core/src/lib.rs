@@ -1,3 +1,4 @@
+pub mod cast;
 pub mod dsp;
 pub mod search;
 pub mod station;

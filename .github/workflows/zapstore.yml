@@ -1,7 +1,7 @@
 name: Zapstore
 
 # Bringt jede neue Version in den Zapstore. Der Schlüssel dafür darf nur Versionen veröffentlichen, nicht ändern, wem die
-# App gehört. Schlägt es fehl, bleibt die Version auf GitHub davon unberührt. Einrichten: README.md
+# App gehört. Schlägt es fehl, bleibt die Version auf GitHub davon unberührt. Einrichten: CLAUDE.md
 on:
   workflow_run:
     workflows: [Veröffentlichung]

@@ -41,7 +41,6 @@ import org.junit.runner.RunWith
 class AppTest {
     init {
         ch.swissecho.visuals.motion = false
-        ch.swissecho.playback.PlaybackService.castButton = false
     }
 
     @get:Rule

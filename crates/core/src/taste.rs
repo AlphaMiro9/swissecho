@@ -249,7 +249,7 @@ impl Profile {
         // Eine Senderfamilie füllt die Reihe nicht allein; Gewohnheiten dürfen aber nebeneinander stehen.
         let mut families = HashSet::new();
         scored.retain(|(_, _, s)| {
-            families.insert(family(&s.name)) || self.stations.get(&s.id).is_some_and(|r| r.at(now) >= HABIT)
+            families.insert((*s).family()) || self.stations.get(&s.id).is_some_and(|r| r.at(now) >= HABIT)
         });
         let picks: Vec<(bool, &Station)> = scored.into_iter().map(|(_, new, s)| (new, s)).collect();
         weave(picks, wish.limit, now.day, total > 0.0)
@@ -323,12 +323,6 @@ impl Profile {
             })
             .collect()
     }
-}
-
-/// Gemeinsamer Name von Ablegern wie "1.FM - Blues Radio"; gleich wie `Station.family` in Kotlin.
-fn family(name: &str) -> String {
-    let start = name.split(" - ").next().unwrap_or(name);
-    if start.to_lowercase().starts_with("1.fm") { "1.FM".into() } else { start.into() }
 }
 
 /// Jeder fünfte Platz gehört einem noch nie gehörten Sender. Er wechselt täglich, nicht bei jedem Blick.

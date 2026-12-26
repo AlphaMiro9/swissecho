@@ -79,6 +79,12 @@ pub struct Catalog {
 }
 
 impl Station {
+    /// Gemeinsamer Name von Ablegern wie "1.FM - Blues Radio"; gleich wie `Station.family` in Kotlin.
+    pub fn family(&self) -> &str {
+        let name = self.name.split(" - ").next().unwrap_or(&self.name);
+        if name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("1.FM")) { "1.FM" } else { name }
+    }
+
     /// Anbieter nach der Website; `None`, wenn sie fehlt oder nur eine Plattform nennt.
     pub fn provider(&self) -> Option<&str> {
         const PLATFORMS: [&str; 8] =

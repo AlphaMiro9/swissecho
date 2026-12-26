@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.system.Os
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -31,6 +32,14 @@ private const val AAC = MediaFormat.MIMETYPE_AUDIO_AAC
 
 /** Eine gespeicherte Aufnahme. */
 data class Recording(val uri: Uri, val name: String, val time: Long, val duration: Long)
+
+/** Darunter hört eine Aufnahme auf: Die Datei braucht zum Abschliessen noch Platz, sonst wäre alles verloren. */
+private const val RESERVE = 20L shl 20
+
+internal fun roomToRecord(free: Long) = free > RESERVE
+
+private fun free(file: ParcelFileDescriptor): Long =
+    runCatching { Os.fstatvfs(file.fileDescriptor).let { it.f_bavail * it.f_frsize } }.getOrDefault(Long.MAX_VALUE)
 
 /** Zeichen, die in Dateinamen Ärger machen, fallen weg. */
 fun recordingName(station: String, time: Date): String {
@@ -132,7 +141,18 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
+            var checked = -1L
             while (true) {
+                // Alle paar Sekunden Ton genügt; der Speicher füllt sich langsam.
+                val part = time() / 5_000_000
+                if (part != checked) {
+                    checked = part
+                    if (!roomToRecord(free(file))) {
+                        Log.w("SwissEcho", "Aufnahme endet: Speicher voll")
+                        s.stopping = true
+                        break
+                    }
+                }
                 val data = s.queue.poll(200, TimeUnit.MILLISECONDS)
                 if (data == null) {
                     if (s.stopping) break

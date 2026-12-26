@@ -29,8 +29,31 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import ch.swissecho.R
 
-private val TAG = Regex("</?[a-zA-Z][^>]*>")
+private val TAG = Regex("</?[a-zA-Z][^<>]*>")
+private val HIDDEN = Regex("<(script|style)\\b", RegexOption.IGNORE_CASE)
 private val ADDRESS = Regex("https?://[^\\s<>\"]+[^\\s<>\".,;:!?)]")
+
+/** Entfernt Skripte und Stile samt Inhalt. Ein einzelner Ausdruck dafür brauchte bei bösartigem Text quadratisch lange. */
+private fun visible(raw: String): String {
+    val out = StringBuilder()
+    val open = mutableSetOf<String>()
+    var from = 0
+    while (true) {
+        val start = HIDDEN.find(raw, from) ?: break
+        val name = start.groupValues[1].lowercase()
+        val end = if (name in open) -1 else raw.indexOf("</$name>", start.range.last, ignoreCase = true)
+        if (end < 0) {
+            // Hier endet keines mehr; weitere desselben Namens gar nicht erst suchen.
+            open += name
+            out.append(raw, from, start.range.last + 1)
+            from = start.range.last + 1
+        } else {
+            out.append(raw, from, start.range.first)
+            from = end + name.length + 3
+        }
+    }
+    return out.append(raw, from, raw.length).toString()
+}
 
 /** Shownotes kommen als HTML oder als reiner Text; danach ist beides HTML mit antippbaren Adressen. */
 internal fun notesHtml(raw: String): String {
@@ -39,7 +62,7 @@ internal fun notesHtml(raw: String): String {
         val safe = raw.trim().replace(Regex("&(?!#?\\w+;)"), "&amp;").replace("<", "&lt;")
         return linked(safe).replace("\r\n", "\n").replace("\n", "<br>")
     }
-    val clean = raw.replace(Regex("(?is)<(script|style)\\b.*?</\\1>"), "").replace(Regex("(?i)<img\\b[^>]*>"), "")
+    val clean = visible(raw).replace(Regex("(?i)<img\\b[^<>]*>"), "")
     // Viele schreiben Adressen auch in HTML nur als Text hin; bestehende Links bleiben, wie sie sind.
     val out = StringBuilder()
     var inside = false

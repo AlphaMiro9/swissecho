@@ -4,7 +4,7 @@
 # mit REPLACE=true wird ihr Eintrag ersetzt.
 set -euo pipefail
 zapstore="$(dirname "$0")/zapstore.sh"
-if [ -z "${SIGN_WITH:-}" ]; then echo "::error::Das Secret ZAPSTORE_SIGN_WITH fehlt, siehe CLAUDE.md"; exit 1; fi
+if [ -z "${SIGN_WITH:-}" ]; then echo "::error::Das Secret ZAPSTORE_SIGN_WITH fehlt, siehe tools/zapstore.sh"; exit 1; fi
 
 # Der Schlüssel ist nur zum Veröffentlichen da, das Prüfen braucht ihn nicht.
 check() { env -u SIGN_WITH "$zapstore" check --json || true; }

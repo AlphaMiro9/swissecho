@@ -1,6 +1,7 @@
 package ch.swissecho
 
 import ch.swissecho.ui.notesHtml
+import kotlin.system.measureNanoTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,9 +15,8 @@ class NotesTest {
     fun hostileNotesAreFast() {
         for (part in listOf("<a", "<script>", "<b><style ", "<img ", "&a", "https://", "</", "<b>http://a,")) {
             val raw = "<b>x</b>" + part.repeat(20_000 / part.length)
-            val start = System.nanoTime()
-            repeat(3) { notesHtml(raw) }
-            val millis = (System.nanoTime() - start) / 3_000_000
+            // Der beste Lauf zählt: Ein ausgelasteter Rechner bremst einzelne, quadratische Laufzeit alle.
+            val millis = (1..5).minOf { measureNanoTime { notesHtml(raw) } } / 1_000_000
             assertTrue("$part: $millis ms", millis < 100)
         }
     }

@@ -57,6 +57,9 @@ private const val RECENT = 12
 private const val SEEN = 300
 
 /** Senderkatalog aus dem Rust-Kern, eigene Sender, Favoriten und Icons. */
+/** Längster Suchtext. */
+private const val QUERY = 100
+
 class Repository(private val context: Context, private val settings: Settings, private val learning: Learning) {
     private val prefs = context.getSharedPreferences("swissecho", Context.MODE_PRIVATE)
     val downloaded = File(context.filesDir, "catalog.json")
@@ -297,7 +300,9 @@ class Repository(private val context: Context, private val settings: Settings, p
 
     fun station(id: String): Station? = byId[id] ?: own.firstOrNull { it.id == id }
 
-    fun search(query: String, region: Region?, genre: String?, canton: String?): List<Station> {
+    fun search(text: String, region: Region?, genre: String?, canton: String?): List<Station> {
+        // Der Text kann von einer anderen App kommen; kein Sendername ist so lang.
+        val query = text.take(QUERY)
         val mine = if (region == null && genre == null && canton == null) {
             own.filter { it.name.contains(query.trim(), ignoreCase = true) }
         } else {

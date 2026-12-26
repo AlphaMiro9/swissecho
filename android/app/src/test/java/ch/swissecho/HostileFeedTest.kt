@@ -1,5 +1,10 @@
 package ch.swissecho
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.IOException
 import java.io.InputStream
@@ -7,12 +12,16 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Feeds schreibt irgendwer im Netz; sie dürfen die App weder füllen noch abstürzen lassen. */
 @RunWith(AndroidJUnit4::class)
 class HostileFeedTest {
+    @get:Rule
+    val compose = createComposeRule()
+
     /** Erzeugt den Feed erst beim Lesen und zählt, wie viel davon geholt wurde. */
     private class Source(private val count: Int, private val end: String, private val piece: (Int) -> String) : InputStream() {
         var read = 0L
@@ -71,5 +80,16 @@ class HostileFeedTest {
         val feed = Source(1500, "</channel></rss>") { item(1500 - it) }
         assertEquals((1500 downTo 1493).map { "$it" }, Programme.parseFeed("x", feed, 8).second.map { it.title })
         assertTrue("${feed.read}", feed.read < 100_000)
+    }
+
+    @Test
+    fun repeatedIdsBecomeUnique() {
+        fun item(guid: String, file: String) = "<item><title>$file</title><guid>$guid</guid><enclosure url=\"https://e.org/$file\"/></item>"
+        val xml = "<rss><channel>${item("gleich", "a")}${item("gleich", "b")}${item("gleich", "b")}${item("eigen", "c")}</channel></rss>"
+        val list = Programme.parseFeed("x", xml.byteInputStream()).second
+        assertEquals(listOf("a", "b", "c"), list.map { it.title })
+        assertEquals(list.size, list.distinctBy { it.id }.size)
+        compose.setContent { LazyColumn { items(list, key = { it.id }) { Text(it.title) } } }
+        compose.onNodeWithText("b").assertExists()
     }
 }

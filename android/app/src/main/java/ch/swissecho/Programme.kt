@@ -196,7 +196,7 @@ object Programme {
                     show.image.ifEmpty { small(e.text("imageUrl")) },
                     listOf(e.text("lead"), e.text("description")).filter { it.isNotEmpty() }.distinct().joinToString("\n\n"),
                 )
-            }
+            }.let(::unique)
         }
     }
 
@@ -288,6 +288,12 @@ object Programme {
             }
         }
         val list = episodes.map { if (it.image.isEmpty()) it.copy(image = image) else it }.sortedByDescending { it.time }.take(limit)
-        return Show(url, title, lead, image) to list
+        return Show(url, title, lead, image) to unique(list)
+    }
+
+    /** Manche Podcasts vergeben eine Kennung mehrfach; Listen vertragen das nicht. Dann zählt die Adresse. */
+    private fun unique(list: List<Episode>): List<Episode> {
+        val ids = mutableSetOf<String>()
+        return list.mapNotNull { e -> if (ids.add(e.id)) e else e.copy(id = e.url).takeIf { e.url.isNotEmpty() && ids.add(e.url) } }
     }
 }

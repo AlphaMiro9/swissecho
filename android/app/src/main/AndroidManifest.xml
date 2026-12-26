@@ -77,7 +77,18 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <receiver android:name=".AlarmReceiver" android:directBootAware="true" android:exported="false" />
+        <!-- Läutet auch, wenn das Handy nachts neu gestartet ist und noch niemand entsperrt hat. -->
+        <service
+            android:name=".NightAlarm"
+            android:directBootAware="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".LockedBootReceiver" android:directBootAware="true" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

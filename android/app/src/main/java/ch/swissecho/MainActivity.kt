@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val app = application as App
+        // Eine zurückgespielte Sicherung schaltet den Wecker ein, ohne ihn bei Android anzumelden.
+        Alarm.schedule(this)
         val laid = CompletableDeferred<Unit>()
         var shown = false
         // Das Startbild bleibt stehen, bis der Katalog gelesen und die erste Seite fertig ist.

@@ -67,6 +67,15 @@ class TimeshiftTest {
         shift.close()
     }
 
+    @Test
+    fun silentServerIsSlowedDownToo() {
+        val shift = Timeshift(File.createTempFile("live", ".bin"), { Flood(mapOf("Content-Type" to listOf("audio/mpeg"))) })
+        shift.source().open(DataSpec(Uri.parse("http://sender")))
+        val first = settled(8L shl 20)
+        assertTrue("$first", first in (1L shl 20)..(1_100_000L))
+        shift.close()
+    }
+
     /** Paket mit 48 kHz Stereo; mittendrin ein falscher Paketanfang mit 8 kHz und sechs Kanälen, wie er im Ton zufällig vorkommt. */
     private fun frame(number: Int) = ByteArray(512) { (number + it).toByte() }.also {
         header(0x4C, 0x80, 512).copyInto(it)

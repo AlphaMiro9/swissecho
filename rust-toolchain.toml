@@ -1,0 +1,5 @@
+# Feste Version, damit jeder Bau dasselbe Werkzeug nimmt; von Hand erneuern.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy"]
+targets = ["aarch64-linux-android", "x86_64-linux-android"]

@@ -13,13 +13,15 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
-/// `signature` und `public_key` sind hexadezimal.
-pub fn verify(data: &[u8], signature: &str, public_key: &str) -> bool {
-    let (Some(signature), Some(key)) = (unhex::<64>(signature), unhex::<32>(public_key)) else {
-        return false;
-    };
-    VerifyingKey::from_bytes(&key)
-        .is_ok_and(|k| k.verify_strict(data, &Signature::from_bytes(&signature)).is_ok())
+/// `signature` und `public_keys` sind hexadezimal. Mehrere Schlüssel stehen durch Komma getrennt, damit ein neuer
+/// schon in den Apps ist, bevor der alte abgelöst wird; einer davon muss passen.
+pub fn verify(data: &[u8], signature: &str, public_keys: &str) -> bool {
+    let Some(signature) = unhex::<64>(signature) else { return false };
+    let signature = Signature::from_bytes(&signature);
+    public_keys
+        .split(',')
+        .filter_map(|k| VerifyingKey::from_bytes(&unhex::<32>(k)?).ok())
+        .any(|k| k.verify_strict(data, &signature).is_ok())
 }
 
 #[cfg(test)]
@@ -40,5 +42,8 @@ mod tests {
         assert!(!verify(b"katalog!", &signature, &public));
         assert!(!verify(b"katalog", "00", &public));
         assert!(!verify(b"katalog", &signature, ""));
+        let other = hex(SigningKey::from_bytes(&[8; 32]).verifying_key().as_bytes());
+        assert!(verify(b"katalog", &signature, &format!("{other}, {public}")));
+        assert!(!verify(b"katalog", &signature, &other));
     }
 }

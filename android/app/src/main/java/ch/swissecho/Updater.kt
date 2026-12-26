@@ -8,6 +8,7 @@ import uniffi.swissecho.verifyCatalog
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
 
 enum class UpdateResult { UPDATED, FAILED }
 
@@ -15,16 +16,25 @@ enum class UpdateResult { UPDATED, FAILED }
 object Updater {
     val configured get() = BuildConfig.CATALOG_URL.isNotEmpty() && BuildConfig.CATALOG_KEY.isNotEmpty()
 
-    private const val DAY = 24 * 60 * 60 * 1000L
+    private const val HOUR = 60 * 60 * 1000L
+    private const val DAY = 24 * HOUR
 
-    suspend fun runIfDue(context: Context) {
+    /** Höchstens einmal am Tag, nach einem Fehlschlag frühestens nach einer Stunde wieder. */
+    internal suspend fun runIfDue(context: Context, now: Long = System.currentTimeMillis(), fetch: suspend () -> UpdateResult = { run(context) }) {
         val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
         if (!context.settings.autoUpdate || !configured) return
-        if (System.currentTimeMillis() - prefs.getLong("checked", 0) < DAY) return
-        // Nach einem Fehlschlag beim nächsten Start erneut versuchen.
-        if (run(context) == UpdateResult.UPDATED) {
-            prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
-        }
+        if (context.settings.wifiOnly && context.metered) return
+        // Liegt der letzte Versuch in der Zukunft, wurde die Uhr zurückgestellt.
+        if (now - prefs.getLong("checked", 0) in 0 until DAY) return
+        // Vorher merken: Auch ein abgebrochener Versuch zählt.
+        prefs.edit().putLong("checked", now - DAY + HOUR).apply()
+        if (fetch() == UpdateResult.UPDATED) prefs.edit().putLong("checked", now).apply()
+    }
+
+    /** Ein Datum in der Zukunft sperrte alle späteren Kataloge aus; zwei Tage Spielraum für falsch gestellte Uhren. */
+    internal fun newer(built: String, current: String, today: LocalDate = LocalDate.now()): Boolean {
+        val date = runCatching { LocalDate.parse(built) }.getOrNull() ?: return false
+        return built >= current && date <= today.plusDays(2)
     }
 
     suspend fun run(context: Context): UpdateResult {
@@ -38,7 +48,7 @@ object Updater {
                 val size = next.search("", null, null, null).size
                 check(size * 10 >= (repository.all.size - repository.ownCount) * 9) { "zu wenige Sender: $size" }
                 // Ein älterer, gültig signierter Stand soll keinen neueren ersetzen.
-                check(next.built() >= repository.built) { "veraltet" }
+                check(newer(next.built(), repository.built)) { "veraltet" }
                 val part = File(repository.downloaded.path + ".part")
                 part.writeBytes(data)
                 check(part.renameTo(repository.downloaded))

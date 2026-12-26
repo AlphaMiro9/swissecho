@@ -146,6 +146,7 @@
     <string name="snooze">Snooze</string>
     <string name="alarm_stop">Turn off</string>
     <string name="alarm_rings">Good morning! Your station is playing.</string>
+    <string name="alarm_rings_locked">Good morning!</string>
     <string name="alarm_snoozing">Snoozing until %1$s</string>
     <string name="alarm_once">Rings once</string>
     <string name="favorite_remove">Remove from favourites</string>

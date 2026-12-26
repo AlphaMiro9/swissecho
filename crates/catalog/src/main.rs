@@ -5,6 +5,7 @@ mod logos;
 mod low;
 mod signing;
 mod sources;
+mod trust;
 
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -23,6 +24,8 @@ struct Curation {
     programme: Vec<Programme>,
     #[serde(default)]
     site: Vec<Site>,
+    #[serde(default)]
+    host: Vec<trust::Host>,
     /// Hörerzahlen pro Tag nach Sendername.
     #[serde(default)]
     listeners: HashMap<String, u32>,
@@ -319,8 +322,11 @@ fn icons((path, dir): (&String, &String)) -> Result<(), Box<dyn Error>> {
 /// Ergänzt sparsame Streams, Sendungskanäle und Podcasts eines fertigen Katalogs.
 fn enrich(path: &str) -> Result<(), Box<dyn Error>> {
     let mut catalog = Catalog::from_json(&std::fs::read_to_string(path)?)?;
-    apply_programmes(&mut catalog.stations, &curation()?.programme);
-    low::find(&mut catalog.stations, &sources::radio_browser()?);
+    let curation = curation()?;
+    apply_programmes(&mut catalog.stations, &curation.programme);
+    let checked = catalog.stations.clone();
+    let trust = trust::Trust::new(&checked, &[], &curation);
+    low::find(&mut catalog.stations, &sources::radio_browser()?, |s, url| trust.accepts(s, url));
     let count = |f: fn(&Station) -> bool| catalog.stations.iter().filter(|s| f(s)).count();
     println!(
         "Sparsame Streams: {}, Sendungen: {}, Podcast-Feeds: {}",
@@ -369,6 +375,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Auch der Katalog der App ist ein Gedächtnis, falls der letzte Lauf etwas verloren hat.
     let shipped = option("--shipped").map(|p| Ok::<_, Box<dyn Error>>(Catalog::from_json(&std::fs::read_to_string(p)?)?)).transpose()?;
     carry_over(&mut stations, shipped.as_ref().map_or(&[], |c| &c.stations), &curation.block);
+    let trust = trust::Trust::new(shipped.as_ref().map_or(&[], |c| &c.stations), before, &curation);
+    for line in trust.guard(&mut stations) {
+        // So erscheint es in der Übersicht des Laufs auf GitHub.
+        println!("::warning::Fremder Server, nicht übernommen (erlauben mit [[host]]): {line}");
+    }
     // Nochmals, weil beim Zusammenführen Angaben von Dubletten nachrücken.
     apply_fixes(&mut stations, &curation.fix);
     apply_sites(&mut stations, &curation.site);
@@ -433,7 +444,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("Icons: {count} von {} Sendern", stations.len());
     }
     apply_programmes(&mut stations, &curation.programme);
-    low::find(&mut stations, &entries);
+    low::find(&mut stations, &entries, |s, url| trust.accepts(s, url));
     let built = sources::today();
     std::fs::write(out, serde_json::to_string(&Catalog { built, stations })?)?;
     Ok(())

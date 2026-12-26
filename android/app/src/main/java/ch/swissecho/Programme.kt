@@ -64,6 +64,10 @@ object Programme {
 
     /** Längere Shownotes werden gekürzt, damit wenige Feeds nicht den Speicher füllen. */
     private const val NOTES = 20_000
+
+    /** Feeds sind bis zu einigen Megabyte gross; was weit darüber liegt, füllte nur den Speicher. */
+    private const val FEED_BYTES = 20_000_000L
+    private const val TEXT_BYTES = 5_000_000L
     private val REDIRECTS = setOf(301, 302, 303, 307, 308)
     private const val FRESH = 15 * 60_000L
 
@@ -83,6 +87,13 @@ object Programme {
 
     private fun lautfm(station: Station) = LAUT.find(station.url)?.groupValues?.get(1)
 
+    /** Ziel einer Weiterleitung; was verschlüsselt begann, bleibt es. */
+    internal fun redirected(from: URL, location: String): String {
+        val to = URL(from, location).toString()
+        check(to.startsWith("http")) { "Weiterleitung" }
+        return if (from.protocol == "https" && to.startsWith("http://")) "https://" + to.removePrefix("http://") else to
+    }
+
     private tailrec fun <T> open(url: String, hops: Int = 5, read: (InputStream) -> T): T {
         val connection = URL(url).openConnection() as HttpURLConnection
         val next: String
@@ -98,15 +109,14 @@ object Programme {
                 return connection.inputStream.use(read)
             }
             check(hops > 0) { "zu viele Weiterleitungen" }
-            next = URL(connection.url, checkNotNull(connection.getHeaderField("Location"))).toString()
-            check(next.startsWith("http")) { "Weiterleitung" }
+            next = redirected(connection.url, checkNotNull(connection.getHeaderField("Location")))
         } finally {
             connection.disconnect()
         }
         return open(next, hops - 1, read)
     }
 
-    internal fun text(url: String) = open(url, read = { it.readBytes().decodeToString() })
+    internal fun text(url: String) = open(url, read = { Capped(it, TEXT_BYTES).readBytes().decodeToString() })
 
     private fun json(url: String) = JSONObject(text(url))
 
@@ -166,8 +176,8 @@ object Programme {
     /** Alle Sendungen eines Senders oder null, wenn sie nicht zu holen sind. */
     suspend fun shows(station: Station): List<Show>? {
         if (station.channel.isNotEmpty()) {
-            val (house, channel) = station.channel.split(':', limit = 2)
             return attempt {
+                val (house, channel) = station.channel.split(':', limit = 2)
                 json("$SRG/$house/showList/radio/alphabeticalByChannel/$channel?pageSize=200").list("showList")
                     .filter { it.optInt("numberOfEpisodes", 1) > 0 }
                     .map { Show("$house:${it.text("id")}", it.text("title"), it.text("lead").ifEmpty { it.text("description") }, small(it.text("podcastImageUrl").ifEmpty { it.text("imageUrl") })) }
@@ -180,8 +190,8 @@ object Programme {
     /** Neuste Folgen zuerst oder null, wenn sie nicht zu holen sind. Ein kleines [limit] spart Daten: Feeds sind oft mehrere Megabyte gross. */
     suspend fun episodes(show: Show, limit: Int = EPISODES): List<Episode>? {
         if (show.id.startsWith("http") || show.id.startsWith("itunes:")) return Podcasts.feedOf(show.id)?.let { feed(it, limit) }?.second
-        val (house, id) = show.id.split(':', limit = 2)
         return attempt {
+            val (house, id) = show.id.split(':', limit = 2)
             json("$SRG/$house/episodeComposition/latestByShow/radio/$id?pageSize=$limit").list("episodeList").mapNotNull { e ->
                 val media = e.list("mediaList").firstOrNull() ?: return@mapNotNull null
                 val urn = media.text("urn")
@@ -192,7 +202,7 @@ object Programme {
                     show.image.ifEmpty { small(e.text("imageUrl")) },
                     listOf(e.text("lead"), e.text("description")).filter { it.isNotEmpty() }.distinct().joinToString("\n\n"),
                 )
-            }
+            }.let(::unique)
         }
     }
 
@@ -219,7 +229,7 @@ object Programme {
         // Nach Neuem in allen gemerkten Podcasts wird seltener gefragt als beim Öffnen eines einzelnen.
         if (copy != null && SystemClock.elapsedRealtime() - copy.time < if (limit < EPISODES) 4 * FRESH else FRESH) return copy.feed
         // Ohne Netz ist der frühere Stand besser als keiner.
-        return attempt { open(url, read = { parseFeed(url, it, limit) }) }?.also { feeds.put(key, Copy(SystemClock.elapsedRealtime(), it)) } ?: copy?.feed
+        return attempt { open(url, read = { parseFeed(url, Capped(it, FEED_BYTES), limit) }) }?.also { feeds.put(key, Copy(SystemClock.elapsedRealtime(), it)) } ?: copy?.feed
     }
 
     /** Liest Kopf und neuste Folgen eines RSS-Feeds. */
@@ -231,15 +241,17 @@ object Programme {
         var title = ""
         var lead = ""
         var image = ""
-        val episodes = mutableListOf<Episode>()
+        var episodes = mutableListOf<Episode>()
+        var count = 0
+        var first = 0L
         var item: MutableMap<String, String>? = null
         var inImage = false
         fun content(): String = if (parser.next() == XmlPullParser.TEXT) parser.text.trim() else ""
         // Manche Feeds beginnen mit der ältesten Folge; dann steht das Neuste ganz am Schluss.
         fun complete(): Boolean {
-            if (episodes.size < limit) return false
-            val rising = episodes.first().time in 1..<episodes.last().time
-            return !rising || episodes.size >= 5000
+            if (count < limit) return false
+            val rising = first in 1..<episodes.last().time
+            return !rising || count >= 5000
         }
         while (!complete()) {
             val event = parser.next()
@@ -268,17 +280,26 @@ object Programme {
                 if (name == "item" && current != null) {
                     val address = current["url"].orEmpty()
                     if (address.startsWith("http")) {
+                        // Nur das Neuste behalten, auch wenn der Feed mit dem Ältesten beginnt.
+                        if (episodes.size >= 2 * limit) episodes = episodes.sortedBy { it.time }.takeLast(limit).toMutableList()
                         episodes += Episode(
                             current["guid"].orEmpty().ifEmpty { address }, current["title"].orEmpty(), title,
                             parseTime(current["pubDate"].orEmpty()), parseDuration(current["itunes:duration"].orEmpty()),
                             address, "", current["image"] ?: image, current["notes"].orEmpty(),
                         )
+                        if (count++ == 0) first = episodes.last().time
                     }
                     item = null
                 }
             }
         }
         val list = episodes.map { if (it.image.isEmpty()) it.copy(image = image) else it }.sortedByDescending { it.time }.take(limit)
-        return Show(url, title, lead, image) to list
+        return Show(url, title, lead, image) to unique(list)
+    }
+
+    /** Manche Podcasts vergeben eine Kennung mehrfach; Listen vertragen das nicht. Dann zählt die Adresse. */
+    private fun unique(list: List<Episode>): List<Episode> {
+        val ids = mutableSetOf<String>()
+        return list.mapNotNull { e -> if (ids.add(e.id)) e else e.copy(id = e.url).takeIf { e.url.isNotEmpty() && ids.add(e.url) } }
     }
 }

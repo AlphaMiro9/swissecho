@@ -265,6 +265,7 @@ internal fun AlarmCard(player: PlayerViewModel, repository: Repository, settings
                 if (!it) Alarm.cancelSnooze(context)
                 if (it && settings.alarmStation.isEmpty()) settings.alarmStation = station?.id.orEmpty()
                 Alarm.schedule(context)
+                if (it) Alarm.askIfNeeded(context)
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {

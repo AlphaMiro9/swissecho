@@ -1,8 +1,6 @@
 package ch.swissecho
 
 import android.util.Log
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,7 +17,7 @@ object Charts {
     suspend fun refresh(repository: Repository): Boolean = withContext(Dispatchers.IO) {
         for (host in HOSTS) {
             try {
-                val ids = rank(JSONArray(load("https://$host$QUERY")), repository.all)
+                val ids = rank(JSONArray(Programme.text("https://$host$QUERY")), repository.all)
                 check(ids.size >= 5) { "zu wenige Sender" }
                 withContext(Dispatchers.Main) { repository.storePopular(ids) }
                 return@withContext true
@@ -50,17 +48,4 @@ object Charts {
     /** "Radio SRF 3 (AAC 192)" und "SRF 3" sind derselbe Sender. */
     private fun key(name: String) =
         name.lowercase().replace(Regex("\\(.*?\\)"), "").filter { it.isLetterOrDigit() }.removePrefix("radio")
-
-    private fun load(url: String): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 6000
-            connection.readTimeout = 10_000
-            connection.setRequestProperty("User-Agent", "SwissEcho/${BuildConfig.VERSION_NAME}")
-            check(connection.responseCode == 200) { "HTTP ${connection.responseCode}" }
-            return connection.inputStream.use { it.readBytes().decodeToString() }
-        } finally {
-            connection.disconnect()
-        }
-    }
 }

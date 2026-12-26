@@ -2,4 +2,14 @@
 <network-security-config>
     <!-- Viele Radiostreams bieten nur HTTP an. Die App überträgt keine persönlichen Daten. -->
     <base-config cleartextTrafficPermitted="true" />
+    <!-- Diese Dienste können alle HTTPS; hier wäre HTTP immer ein Fehler oder ein Angriff. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">itunes.apple.com</domain>
+        <domain includeSubdomains="true">mzstatic.com</domain>
+        <domain includeSubdomains="true">srgssr.ch</domain>
+        <domain includeSubdomains="true">api.laut.fm</domain>
+        <domain includeSubdomains="true">radio-browser.info</domain>
+    </domain-config>
 </network-security-config>

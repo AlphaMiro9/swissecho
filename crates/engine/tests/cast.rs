@@ -323,6 +323,6 @@ fn an_episode_ends_there_and_the_app_hangs_up_when_it_quits() {
     let over = s.wait("Ende", |s| s.over.is_some());
     assert_eq!((Some(Over::Finished), true), (over.over, over.cast.is_some()));
     drop(s);
-    let heard = tv.heard.lock().unwrap();
-    assert!(heard.iter().any(|m| m["type"] == "STOP" && m["sessionId"] == "s1"), "{heard:?}");
+    // Abgeschickt ist es jetzt; der Empfänger liest es vielleicht erst einen Augenblick später.
+    assert_eq!("s1", tv.wait("STOP", 0)["sessionId"]);
 }

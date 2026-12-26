@@ -93,12 +93,17 @@ fn links(page: &str, html: &str) -> Vec<String> {
     found.into_iter().map(|f| f.1).take(8).collect()
 }
 
-/// Dieser Bilderdienst liefert auf fremden Seiten nur ein "Image not found"-Bild.
-const HOTLINK_BLOCKED: &str = "cubeupload.com";
+/// Hier gibt es nie das Logo des Senders: cubeupload liefert auf fremden Seiten nur "Image not found", und das Icon
+/// von wix.com zeigt den Website-Baukasten.
+const USELESS: [&str; 2] = ["cubeupload.com", "wix.com/favicon"];
+
+fn usable(url: &str) -> bool {
+    url.starts_with("http") && !USELESS.iter().any(|u| url.contains(u))
+}
 
 /// Fremde Dateien: Grösse und Speicher begrenzen, nur echte Bilder annehmen.
 fn fetch(agent: &Agent, url: &str) -> Option<DynamicImage> {
-    if !url.starts_with("http") || url.contains(HOTLINK_BLOCKED) {
+    if !usable(url) {
         return None;
     }
     let bytes = agent.get(url).call().ok()?.body_mut().with_config().limit(3_000_000).read_to_vec().ok()?;
@@ -239,7 +244,12 @@ pub fn download(stations: &mut [Station], dir: &Path) -> Result<usize, Box<dyn E
     for (index, file) in found.lock().unwrap().iter() {
         stations[*index].logo.clone_from(file);
     }
-    // Spartenkanäle ohne eigenes Bild tragen das Logo ihres Hauses.
+    family(stations);
+    Ok(stations.iter().filter(|s| !s.logo.is_empty()).count())
+}
+
+/// Spartenkanäle ohne eigenes Bild tragen das Logo ihres Hauses.
+pub fn family(stations: &mut [Station]) {
     let mut family: HashMap<String, String> = HashMap::new();
     for s in stations.iter().filter(|s| !s.logo.is_empty()) {
         if let Some(page) = site(&s.homepage) {
@@ -251,7 +261,6 @@ pub fn download(stations: &mut [Station], dir: &Path) -> Result<usize, Box<dyn E
             s.logo.clone_from(logo);
         }
     }
-    Ok(stations.iter().filter(|s| !s.logo.is_empty()).count())
 }
 
 #[cfg(test)]
@@ -274,6 +283,12 @@ mod tests {
         assert_eq!(profile("https://a.stream.laut.fm/a?x=1"), Some(Profile::Laut("a")));
         assert_eq!(profile("https://listen.radioking.com/radio/12/stream/3"), Some(Profile::RadioKing("12")));
         assert_eq!(profile("https://notlaut.fm/x"), None);
+    }
+
+    #[test]
+    fn foreign_brands_are_no_station_logo() {
+        assert!(!usable("https://www.wix.com/favicon.ico"));
+        assert!(usable("https://static.wixstatic.com/media/logo.png"));
     }
 
     #[test]

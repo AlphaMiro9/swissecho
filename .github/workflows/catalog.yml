@@ -19,7 +19,7 @@ jobs:
       - run: gh release download catalog --pattern catalog.json --output catalog.json || cp android/app/src/main/assets/catalog.json catalog.json
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: cargo run --release -p swissecho-catalog -- catalog.json --check
+      - run: cargo run --release -p swissecho-catalog -- catalog.json --check --shipped android/app/src/main/assets/catalog.json
       - run: cargo run --release -p swissecho-catalog -- sign catalog.json
         env:
           SWISSECHO_SIGNING_KEY: ${{ secrets.SWISSECHO_SIGNING_KEY }}

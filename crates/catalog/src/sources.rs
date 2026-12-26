@@ -216,8 +216,15 @@ pub fn genres(tags: &[String], name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Adresse ohne Anhängsel, die nur verfolgen, woher jemand kam; andere Angaben braucht mancher Server.
+fn untracked(url: &str) -> String {
+    let Some((path, query)) = url.split_once('?') else { return url.into() };
+    let kept: Vec<&str> = query.split('&').filter(|p| !p.starts_with("utm_") && !p.starts_with("fbclid=") && !p.starts_with("gclid=")).collect();
+    if kept.is_empty() { path.into() } else { format!("{path}?{}", kept.join("&")) }
+}
+
 fn convert(r: Raw) -> Option<Station> {
-    let url = if r.url_resolved.is_empty() { r.url } else { r.url_resolved };
+    let url = untracked(if r.url_resolved.is_empty() { &r.url } else { &r.url_resolved });
     let name = r.name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || !url.starts_with("http") {
         return None;
@@ -238,7 +245,7 @@ fn convert(r: Raw) -> Option<Station> {
         canton: place.map(|p| p.0.to_string()).unwrap_or_default(),
         name,
         url,
-        homepage: r.homepage,
+        homepage: untracked(&r.homepage),
         favicon: r.favicon,
         logo: String::new(),
         tags,
@@ -250,6 +257,15 @@ fn convert(r: Raw) -> Option<Station> {
         popularity: r.clickcount,
         ..Default::default()
     })
+}
+
+/// Beim ersten Fehlschlag nochmals fragen: Mancher Server ist nur gerade überlaufen, und sonst rückte grundlos eine
+/// unverschlüsselte Adresse nach.
+fn reachable(agent: &Agent, url: &str) -> bool {
+    alive(agent, url) || {
+        std::thread::sleep(Duration::from_secs(1));
+        alive(agent, url)
+    }
 }
 
 /// Antwortet die Adresse? Nur der Kopf der Antwort wird abgewartet.
@@ -274,13 +290,13 @@ fn probe(list: Vec<Station>, threads: usize, seconds: u64) -> (Vec<Station>, Vec
                 loop {
                     let Some(mut s) = queue.lock().unwrap().pop() else { break };
                     let secure = s.url.strip_prefix("http://").map(|r| format!("https://{r}"));
-                    s.alternates.retain(|u| alive(&agent, u));
+                    s.alternates.retain(|u| reachable(&agent, u));
                     let ok = match secure {
-                        Some(https) if alive(&agent, &https) => {
+                        Some(https) if reachable(&agent, &https) => {
                             s.url = https;
                             true
                         }
-                        _ if alive(&agent, &s.url) => true,
+                        _ if reachable(&agent, &s.url) => true,
                         // Die Hauptadresse ist tot, eine andere Fassung läuft: diese rückt nach.
                         _ if !s.alternates.is_empty() => {
                             s.url = s.alternates.remove(0);
@@ -303,11 +319,12 @@ fn probe(list: Vec<Station>, threads: usize, seconds: u64) -> (Vec<Station>, Vec
 
 /// Prüft alle Streams; nutzt HTTPS, wo der Server es anbietet. Fehlschläge
 /// werden langsam wiederholt, weil manche Server viele Anfragen abweisen.
-pub fn check(list: Vec<Station>) -> Vec<Station> {
+/// Liefert erreichbare und stumme Sender.
+pub fn check(list: Vec<Station>) -> (Vec<Station>, Vec<Station>) {
     let (mut good, failed) = probe(list, 16, 12);
-    let (again, _) = probe(failed, 4, 20);
+    let (again, silent) = probe(failed, 4, 20);
     good.extend(again);
-    good
+    (good, silent)
 }
 
 fn dab_key(name: &str) -> String {
@@ -398,6 +415,13 @@ mod tests {
     fn rapperswil_is_not_rap() {
         assert!(genres(&[], "Radio Rapperswil").is_empty());
         assert_eq!(genres(&["rap".into()], "X"), ["Hip-Hop & Soul"]);
+    }
+
+    #[test]
+    fn tracking_leaves_the_address_but_needed_parts_stay() {
+        assert_eq!(untracked("https://a.ch/128k?utm_source=x"), "https://a.ch/128k");
+        assert_eq!(untracked("https://a.ch/s?sid=1&utm_source=x&b=2"), "https://a.ch/s?sid=1&b=2");
+        assert_eq!(untracked("https://a.ch/s"), "https://a.ch/s");
     }
 
     #[test]

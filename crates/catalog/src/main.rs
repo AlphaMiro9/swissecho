@@ -1,6 +1,6 @@
 //! Baut den Senderkatalog aus radio-browser.info und der Kurationsdatei.
 //!
-//! swissecho-catalog <ausgabe.json> [--check] [--dab <ordner>] [--report <datei>]
+//! swissecho-catalog <ausgabe.json> [--check] [--shipped <katalog der App>] [--dab <ordner>] [--report <datei>]
 mod logos;
 mod low;
 mod signing;
@@ -268,6 +268,38 @@ fn dedupe(mut list: Vec<Station>, known: &HashSet<String>) -> Vec<Station> {
     out
 }
 
+/// So viele Nächte darf ein bekannter Sender stumm sein, bevor er aus dem Katalog fällt.
+const PATIENCE: u32 = 3;
+
+/// Die Quelle ist offen: Ein gelöschtes Land oder ein neu angelegter Eintrag lässt Sender verschwinden, die weiter
+/// senden. Bekanntes bleibt darum; ob es noch lebt, zeigt die Prüfung der Streams.
+fn carry_over(list: &mut Vec<Station>, previous: &[Station], blocks: &[Block]) {
+    for old in previous {
+        if list.iter().any(|s| s.id == old.id || s.aliases.contains(&old.id)) {
+            continue;
+        }
+        let (url, name) = (url_key(&old.url), name_key(&old.name));
+        if let Some(same) = list.iter_mut().find(|s| url_key(&s.url) == url || name_key(&s.name) == name) {
+            // Derselbe Sender unter neuer Kennung: Favoriten finden ihn über die alte.
+            same.aliases.push(old.id.clone());
+        } else if !blocks.iter().any(|b| old.name.contains(&b.r#match) || old.url.contains(&b.r#match)) {
+            list.push(old.clone());
+        }
+    }
+}
+
+/// Ein stummer Sender, den die App schon kennt, bekommt noch ein paar Nächte.
+fn forgive(silent: Vec<Station>, previous: &[Station]) -> Vec<Station> {
+    let missed: HashMap<&str, u32> = previous.iter().map(|s| (s.id.as_str(), s.missed)).collect();
+    silent
+        .into_iter()
+        .filter_map(|s| {
+            let nights = missed.get(s.id.as_str())? + 1;
+            (nights <= PATIENCE).then_some(Station { missed: nights, ..s })
+        })
+        .collect()
+}
+
 fn curation() -> Result<Curation, Box<dyn Error>> {
     // Pflicht: Ohne die Korrekturen entstünde unbemerkt ein schlechterer Katalog.
     let text = std::fs::read_to_string("curation.toml").map_err(|e| format!("curation.toml: {e}"))?;
@@ -331,7 +363,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Kennungen früherer Kataloge gehören weiter zum selben Sender.
     let old_aliases: HashMap<String, Vec<String>> =
         previous.iter().flat_map(|c| &c.stations).map(|s| (s.id.clone(), s.aliases.clone())).collect();
+    let before = previous.as_ref().map_or(&[][..], |c| &c.stations);
     let mut stations = dedupe(curate(cleaned, &curation), &known);
+    carry_over(&mut stations, before, &curation.block);
+    // Auch der Katalog der App ist ein Gedächtnis, falls der letzte Lauf etwas verloren hat.
+    let shipped = option("--shipped").map(|p| Ok::<_, Box<dyn Error>>(Catalog::from_json(&std::fs::read_to_string(p)?)?)).transpose()?;
+    carry_over(&mut stations, shipped.as_ref().map_or(&[], |c| &c.stations), &curation.block);
     // Nochmals, weil beim Zusammenführen Angaben von Dubletten nachrücken.
     apply_fixes(&mut stations, &curation.fix);
     apply_sites(&mut stations, &curation.site);
@@ -348,18 +385,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         s.aliases.dedup();
         s.aliases.retain(|a| !taken.contains(a));
     }
+    let mut silent = Vec::new();
     if args.iter().any(|a| a == "--check") {
-        stations = sources::check(stations);
+        for s in &mut stations {
+            s.missed = 0;
+        }
+        (stations, silent) = sources::check(stations);
     }
-    stations.sort_by(|a, b| b.popularity.cmp(&a.popularity).then_with(|| a.name.cmp(&b.name)));
 
     // Schutz vor kaputten Quelldaten: nie stillschweigend mehr als 10 % verlieren.
-    if let Some(old) = &previous {
-        let before = old.stations.len();
-        if stations.len() * 10 < before * 9 && !args.iter().any(|a| a == "--force") {
-            return Err(format!("nur {} statt {before} Sender, Abbruch (--force)", stations.len()).into());
-        }
+    if stations.len() * 10 < before.len() * 9 && !args.iter().any(|a| a == "--force") {
+        return Err(format!("nur {} statt {} Sender, Abbruch (--force)", stations.len(), before.len()).into());
     }
+    for s in &silent {
+        println!("Stumm: {}", s.name);
+    }
+    stations.extend(forgive(silent, before));
+    stations.sort_by(|a, b| b.popularity.cmp(&a.popularity).then_with(|| a.name.cmp(&b.name)));
 
     let summary = format!(
         "Quelle: {fetched} Einträge, nach Zusammenführen: {unique}, im Katalog: {}",
@@ -375,12 +417,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::fs::write(path, format!("{summary}\n\n{line}\n{list}"))?;
         }
     }
-    // Icons stecken in der App; ohne neuen Abruf gelten die bisherigen Verweise weiter.
-    let icons: HashMap<&str, &str> =
-        previous.iter().flat_map(|c| &c.stations).map(|s| (s.id.as_str(), s.logo.as_str())).collect();
+    // Icons stecken in der App: Es gelten die Verweise ihres Katalogs, sonst die des letzten.
+    let icons: HashMap<&str, &str> = before
+        .iter()
+        .chain(shipped.iter().flat_map(|c| &c.stations))
+        .filter(|s| !s.logo.is_empty())
+        .map(|s| (s.id.as_str(), s.logo.as_str()))
+        .collect();
     for s in &mut stations {
         s.logo = icons.get(s.id.as_str()).unwrap_or(&"").to_string();
     }
+    logos::family(&mut stations);
     if let Some(dir) = option("--logos") {
         let count = logos::download(&mut stations, dir.as_ref())?;
         println!("Icons: {count} von {} Sendern", stations.len());
@@ -405,6 +452,27 @@ mod tests {
         let list = vec![st("Radio X", "http://alt", 64), st("Radio X", "http://neu", 320)];
         let out = dedupe(list, &HashSet::from(["http://alt".to_string()]));
         assert_eq!((out[0].id.as_str(), out[0].url.as_str()), ("http://alt", "http://neu"));
+    }
+
+    #[test]
+    fn known_stations_survive_a_careless_source() {
+        let block = [Block { r#match: "Gesperrt".into() }];
+        let mut list = vec![st("Life Channel", "http://neu", 0)];
+        let old = [st("Life  Channel", "http://alt", 0), st("Verschwunden", "http://weg", 0), st("Gesperrt", "http://g", 0)];
+        carry_over(&mut list, &old, &block);
+        assert_eq!(list.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Life Channel", "Verschwunden"]);
+        assert_eq!(list[0].aliases, ["http://alt"]);
+    }
+
+    #[test]
+    fn silence_is_forgiven_for_three_nights() {
+        let mut known = st("X", "x", 0);
+        for night in 1..=3 {
+            let kept = forgive(vec![known.clone(), st("Neu", "neu", 0)], std::slice::from_ref(&known));
+            assert_eq!(kept.iter().map(|s| s.missed).collect::<Vec<_>>(), [night]);
+            known = kept[0].clone();
+        }
+        assert!(forgive(vec![known.clone()], &[known]).is_empty());
     }
 
     #[test]

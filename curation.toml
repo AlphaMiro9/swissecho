@@ -1704,3 +1704,37 @@ icon = "https://radioticino.com/apple-touch-icon.png?v=2"
 "RSI Rete Due" = 15180
 "Radio Ticino Pop" = 10440
 "Radio Svizzera Classica" = 3680
+
+# 1.FM sperrt diese Programme in der Schweiz (Antwort 401). Der nächtliche Lauf in den USA merkt davon nichts.
+[[block]]
+match = "1.fm/60s_70s_mobile"
+
+[[block]]
+match = "1.fm/70s_mobile"
+
+[[block]]
+match = "1.fm/80s_90s_mobile"
+
+[[block]]
+match = "1.fm/90s_mobile"
+
+[[block]]
+match = "1.fm/ajazz_mobile"
+
+[[block]]
+match = "1.fm/baroque_mobile"
+
+[[block]]
+match = "1.fm/bombaybeats_mobile"
+
+[[block]]
+match = "1.fm/bossanova_mobile"
+
+[[block]]
+match = "1.fm/club_mobile"
+
+[[block]]
+match = "1.fm/partyzone90s_mobile"
+
+[[block]]
+match = "1.fm/slowjamz_mobile"

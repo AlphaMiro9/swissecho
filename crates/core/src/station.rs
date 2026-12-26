@@ -57,6 +57,9 @@ pub struct Station {
     /// Dateiname des mitgelieferten Icons, leer ohne Icon.
     #[serde(default)]
     pub logo: String,
+    /// So viele Nächte in Folge war der Sender beim Bau des Katalogs nicht erreichbar.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missed: u32,
     /// Stream mit weniger Datenverbrauch, leer ohne.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub low: String,

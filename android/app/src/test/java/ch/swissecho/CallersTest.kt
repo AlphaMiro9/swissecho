@@ -1,12 +1,18 @@
 package ch.swissecho
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Process
+import androidx.core.content.IntentCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession.ControllerInfo
+import ch.swissecho.playback.ACTION_ALARM
+import ch.swissecho.playback.command
 import ch.swissecho.playback.familiar
+import ch.swissecho.playback.ownCommand
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,5 +64,19 @@ class CallersTest {
         assertTrue(caller("org.example.torch", 10_201, trusted = true))
         // Tasten und Mitteilung bis Android 8.1.
         assertTrue(caller(ControllerInfo.LEGACY_CONTROLLER_PACKAGE_NAME, -1))
+    }
+
+    @Test
+    fun onlyOwnCommandsAreObeyed() {
+        val own = command(context, ACTION_ALARM)
+        // Robolectric trägt den Aussteller nicht von selbst ein; Android tut es.
+        shadowOf(IntentCompat.getParcelableExtra(own, "own", PendingIntent::class.java)).setCreatorUid(Process.myUid())
+        assertTrue(ownCommand(own))
+        // So könnte eine fremde App den Wecker auslösen: ohne Ausweis, mit falschem oder mit ihrem eigenen.
+        assertFalse(ownCommand(Intent(ACTION_ALARM)))
+        assertFalse(ownCommand(Intent(ACTION_ALARM).putExtra("own", "ch.swissecho")))
+        val foreign = PendingIntent.getBroadcast(context, 9, Intent("x"), PendingIntent.FLAG_IMMUTABLE)
+        shadowOf(foreign).setCreatorUid(10_201)
+        assertFalse(ownCommand(Intent(ACTION_ALARM).putExtra("own", foreign)))
     }
 }

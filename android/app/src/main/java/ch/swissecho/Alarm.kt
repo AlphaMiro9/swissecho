@@ -18,7 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import ch.swissecho.playback.ACTION_ALARM
 import ch.swissecho.playback.ACTION_ALARM_OFF
 import ch.swissecho.playback.ACTION_SNOOZE
-import ch.swissecho.playback.PlaybackService
+import ch.swissecho.playback.command
 import java.util.Calendar
 import java.util.Date
 
@@ -142,7 +142,7 @@ object Alarm {
 @androidx.annotation.OptIn(UnstableApi::class)
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        fun tell(action: String) = Intent(context, PlaybackService::class.java).setAction(action)
+        fun tell(action: String) = command(context, action)
         when (intent.action) {
             // Läuft der Dienst nicht mehr, gibt es nichts anzuhalten.
             ACTION_SNOOZE -> runCatching { context.startService(tell(ACTION_SNOOZE)) }.onFailure { Alarm.dismissNotice(context) }

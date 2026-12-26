@@ -255,6 +255,12 @@ impl Taste {
     }
 }
 
+/// Welche dieser Namen zur Suche passen, gleich nachsichtig wie im Katalog.
+#[uniffi::export]
+pub fn matching(names: Vec<String>, query: String) -> Vec<u32> {
+    core::matching(&names, &query).into_iter().map(|i| i as u32).collect()
+}
+
 /// Ist der heruntergeladene Katalog mit unserem Schlüssel signiert?
 #[uniffi::export]
 pub fn verify_catalog(data: Vec<u8>, signature: String, public_key: String) -> bool {

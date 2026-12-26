@@ -24,6 +24,7 @@ import uniffi.swissecho.Moment
 import uniffi.swissecho.Region
 import uniffi.swissecho.Station
 import uniffi.swissecho.Wish
+import uniffi.swissecho.matching
 import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
@@ -321,7 +322,7 @@ class Repository(private val context: Context, private val settings: Settings, p
         // Der Text kann von einer anderen App kommen; kein Sendername ist so lang.
         val query = text.take(QUERY)
         val mine = if (region == null && genre == null && canton == null) {
-            own.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            matching(own.map { it.name }, query).map { own[it.toInt()] }
         } else {
             emptyList()
         }

@@ -10,19 +10,6 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatReader, TrackType};
 use symphonia::core::io::{MediaSourceStream, ReadOnlySource};
 
-/// Was der Server als Inhalt nennt. Darauf verlassen wir uns nur für die Wahl des Lesers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Codec {
-    Aac,
-    Other,
-}
-
-impl Codec {
-    pub fn from_mime(mime: &str) -> Self {
-        if mime.to_ascii_lowercase().contains("aac") { Codec::Aac } else { Codec::Other }
-    }
-}
-
 #[derive(Debug)]
 pub enum Fault {
     /// Verbindung weg oder Ende der Sendung; neu verbinden hilft.
@@ -58,11 +45,25 @@ pub enum Decoder {
 
 impl Decoder {
     /// Liest schon den Anfang des Stroms, kann also auf das Netz warten.
-    pub fn open(source: Source, codec: Codec) -> Result<Self, Fault> {
-        Ok(match codec {
-            Codec::Aac => Decoder::Aac(Box::new(Aac { source, buffer: Vec::new(), at: 0, decoder: AacDecoder::new() })),
-            Codec::Other => Decoder::Other(Other::open(source)?),
-        })
+    ///
+    /// Das Format entscheidet der Inhalt: Manche Server nennen ihr AAC «audio/mpeg».
+    pub fn open(mut source: Source) -> Result<Self, Fault> {
+        let mut head = Vec::new();
+        while head.len() < HEAD {
+            let old = head.len();
+            head.resize(HEAD, 0);
+            let read = source.read(&mut head[old..]);
+            head.truncate(old + *read.as_ref().unwrap_or(&0));
+            match read {
+                Ok(0) => break,
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(Fault::Ended),
+                _ => {}
+            }
+            if is_aac(&head) {
+                return Ok(Decoder::Aac(Box::new(Aac { source, buffer: head, at: 0, decoder: AacDecoder::new() })));
+            }
+        }
+        Ok(Decoder::Other(Other::open(Box::new(io::Cursor::new(head).chain(source)))?))
     }
 
     /// Ersetzt `out` durch den nächsten Abschnitt in Stereo und nennt seine Abtastrate.
@@ -72,6 +73,20 @@ impl Decoder {
             Decoder::Other(d) => d.next(out),
         }
     }
+}
+
+/// So weit schauen wir hinein, um AAC zu erkennen; das sind höchstens einige Zehntelsekunden Ton.
+const HEAD: usize = 4096;
+
+/// Ob drei Tonrahmen aneinander anschliessen. Ein einzelnes Muster käme auch in anderen Daten vor.
+fn is_aac(data: &[u8]) -> bool {
+    (0..data.len()).any(|start| (0..2).try_fold(start, |at, _| Some(at + frame(data, at)?)).is_some_and(|at| frame(data, at).is_some()))
+}
+
+/// Länge des AAC-Rahmens an dieser Stelle.
+fn frame(data: &[u8], at: usize) -> Option<usize> {
+    let header = parse_adts(data.get(at..)?).ok()?;
+    (header.frame_length > header.header_len).then_some(header.frame_length)
 }
 
 /// Mono kommt auf beide Seiten, von Surround bleiben die vorderen zwei.
@@ -118,19 +133,14 @@ impl Aac {
         Ok(())
     }
 
-    fn frame(&self, at: usize) -> Option<usize> {
-        let header = parse_adts(self.buffer.get(at..)?).ok()?;
-        (header.frame_length > header.header_len).then_some(header.frame_length)
-    }
-
     fn next(&mut self, out: &mut Vec<f32>) -> Result<u32, Fault> {
         let mut searched = 0;
         while searched < HOPELESS {
             self.fill(HEADER)?;
-            if let Some(length) = self.frame(self.at) {
+            if let Some(length) = frame(&self.buffer, self.at) {
                 // Das Muster kommt auch mitten im Ton vor; erst ein zweiter Kopf dahinter beweist einen Rahmen.
                 self.fill(length + HEADER)?;
-                if self.frame(self.at + length).is_some() {
+                if frame(&self.buffer, self.at + length).is_some() {
                     let packet = &self.buffer[self.at..self.at + length];
                     let sound = self.decoder.decode(packet, None);
                     self.at += length;
@@ -207,8 +217,8 @@ mod tests {
     use rusty_aac::{AacEncoder, AacEncoderConfig, AdtsHeader, write_adts_header};
 
     /// Alles, was herauskommt: Abtastrate und linke Seite.
-    fn play(data: Vec<u8>, codec: Codec) -> (u32, Vec<f32>) {
-        let mut decoder = Decoder::open(Box::new(io::Cursor::new(data)), codec).unwrap();
+    fn play(data: Vec<u8>) -> (u32, Vec<f32>) {
+        let mut decoder = Decoder::open(Box::new(io::Cursor::new(data))).unwrap();
         let (mut rate, mut out, mut part) = (0, Vec::new(), Vec::new());
         while let Ok(r) = decoder.next(&mut part) {
             rate = r;
@@ -246,7 +256,7 @@ mod tests {
             let mut data = aac(channels).split_off(100);
             let middle = data.len() / 2;
             data.drain(middle..middle + 50);
-            let (rate, sound) = play(data, Codec::Aac);
+            let (rate, sound) = play(data);
             assert_eq!(44_100, rate);
             assert!(sound.len() > 38_000, "{}", sound.len());
             assert!((pitch(&sound[4000..16_000], rate) - 440.0).abs() < 8.0);
@@ -255,7 +265,7 @@ mod tests {
 
     #[test]
     fn mp3_plays_from_a_plain_stream() {
-        let (rate, sound) = play(include_bytes!("../tests/data/ton440.mp3").to_vec(), Codec::Other);
+        let (rate, sound) = play(include_bytes!("../tests/data/ton440.mp3").to_vec());
         assert!(sound.len() as f32 / rate as f32 > 0.9);
         assert!((pitch(&sound[4000..20_000], rate) - 440.0).abs() < 8.0);
     }
@@ -263,19 +273,19 @@ mod tests {
     #[test]
     fn noise_ends_with_a_reason_instead_of_a_crash() {
         let noise: Vec<u8> = (0..600_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
-        for codec in [Codec::Aac, Codec::Other] {
-            if let Ok(mut decoder) = Decoder::open(Box::new(io::Cursor::new(noise.clone())), codec) {
+        // Einmal nur Rauschen, einmal beginnt es wie echter Ton.
+        for data in [noise.clone(), [&aac(2)[..5000], &noise].concat()] {
+            if let Ok(mut decoder) = Decoder::open(Box::new(io::Cursor::new(data))) {
                 let mut part = Vec::new();
                 while decoder.next(&mut part).is_ok() {}
             }
         }
-        assert!(Decoder::open(Box::new(io::empty()), Codec::Other).is_err());
+        assert!(Decoder::open(Box::new(io::empty())).is_err());
     }
 
     #[test]
-    fn server_names_choose_the_reader() {
-        assert_eq!(Codec::Aac, Codec::from_mime("audio/aacp"));
-        assert_eq!(Codec::Aac, Codec::from_mime("audio/x-AAC"));
-        assert_eq!(Codec::Other, Codec::from_mime("audio/mpeg"));
+    fn the_content_decides_about_the_format() {
+        assert!(is_aac(&aac(2)[100..HEAD]));
+        assert!(!is_aac(&include_bytes!("../tests/data/ton440.mp3")[..HEAD]));
     }
 }

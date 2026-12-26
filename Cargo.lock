@@ -5743,6 +5743,7 @@ dependencies = [
  "swissecho-core",
  "tracing",
  "ureq",
+ "url",
 ]
 
 [[package]]

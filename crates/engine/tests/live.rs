@@ -1,9 +1,10 @@
-//! Echte Sender am echten Lautsprecher, stumm: cargo test -p swissecho-engine --test live -- --ignored --nocapture
+//! Echte Sender: cargo test -p swissecho-engine --test live -- --ignored --nocapture
+use std::sync::Mutex;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use swissecho_core::{Catalog, Station};
-use swissecho_engine::{Command, Engine, Phase};
+use swissecho_engine::{Command, Engine, Phase, Speaker};
 
 const CATALOG: &str = include_str!("../../../android/app/src/main/assets/catalog.json");
 
@@ -53,4 +54,71 @@ fn one_station_of_each_kind_plays() {
         }
     }
     assert!(silent.is_empty(), "stumm: {silent:#?}");
+}
+
+/// Nimmt Ton im Tempo der Uhr an und zählt, was nicht still ist.
+struct Ear {
+    start: Instant,
+    taken: usize,
+}
+
+impl Speaker for Ear {
+    fn rate(&self) -> u32 {
+        48_000
+    }
+    fn lost(&self) -> bool {
+        false
+    }
+    fn push(&mut self, samples: &[f32]) -> usize {
+        let room = (self.start.elapsed().as_secs_f32() * 96_000.0) as usize + 24_000 - self.taken;
+        let n = samples.len().min(room) / 2 * 2;
+        self.taken += n;
+        n
+    }
+}
+
+/// Der ganze Katalog, viele zugleich und ohne Lautsprecher. Dauert rund eine Minute.
+#[test]
+#[ignore = "braucht Netz"]
+fn every_station_plays() {
+    const SIDE_BY_SIDE: usize = 24;
+    const PATIENCE: Duration = Duration::from_secs(15);
+    let stations = serde_json::from_str::<Catalog>(CATALOG).unwrap().stations;
+    let count = stations.len();
+    let queue = Mutex::new(stations.into_iter());
+    let (times, silent) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+    std::thread::scope(|scope| {
+        for _ in 0..SIDE_BY_SIDE {
+            scope.spawn(|| {
+                loop {
+                    let Some(station) = queue.lock().unwrap().next() else { return };
+                    let (send, states) = channel();
+                    let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+                    let engine = Engine::with(move |state| drop(send.send(state)), speaker);
+                    let start = Instant::now();
+                    engine.send(Command::Play(Box::new(station.clone())));
+                    let plays = loop {
+                        match states.recv_timeout(PATIENCE.saturating_sub(start.elapsed())) {
+                            Ok(state) if state.phase == Phase::Playing => break true,
+                            Ok(_) => {}
+                            Err(_) => break false,
+                        }
+                    };
+                    if plays {
+                        times.lock().unwrap().push(start.elapsed().as_millis());
+                    } else {
+                        silent.lock().unwrap().push(format!("{} [{}] {}", station.name, station.codec, station.url));
+                    }
+                }
+            });
+        }
+    });
+    let (mut times, silent) = (times.into_inner().unwrap(), silent.into_inner().unwrap());
+    times.sort_unstable();
+    let at = |share: f32| times[(times.len() as f32 * share) as usize];
+    println!("{} von {count} spielen; halb {} ms, neun von zehn {} ms, 99 % {} ms", times.len(), at(0.5), at(0.9), at(0.99));
+    println!("unter 0,7 s: {} %", times.iter().filter(|t| **t < 700).count() * 100 / times.len());
+    println!("stumm:\n{}", silent.join("\n"));
+    // Einzelne Sender sind immer gerade ausser Betrieb.
+    assert!(silent.len() * 50 < count);
 }

@@ -3,15 +3,19 @@ use std::io::{self, Read};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
-use swissecho_audio::{Codec, Decoder, Fault, Icy};
+use swissecho_audio::{Decoder, Icy};
 use swissecho_core::Station;
+use swissecho_core::capped::Capped;
 use swissecho_core::playback::{addresses, retry_delay};
-use ureq::Agent;
+use ureq::{Agent, ResponseExt};
+use url::Url;
+
+use crate::hls::{Hls, is_hls};
 
 /// Kommt so lange nichts, ist die Verbindung tot, auch wenn es niemand gesagt hat.
 const SILENCE: Duration = Duration::from_secs(12);
 /// Eine Senderliste ist wenige Zeilen lang; mehr lesen wir von einer fremden Adresse nicht.
-const LIST: u64 = 64 << 10;
+pub const LIST: u64 = 1_000_000;
 /// Lief ein Sender so lange, war die Adresse gut: Ein Aussetzer beginnt wieder von vorn zu zählen.
 const STEADY: Duration = Duration::from_secs(10);
 
@@ -63,36 +67,55 @@ pub fn run(agent: &Agent, station: &Station, out: &SyncSender<Event>) {
 struct Gone;
 
 fn play(agent: &Agent, address: &str, out: &SyncSender<Event>) -> Result<Gone, String> {
-    let mut response = open(agent, address)?;
+    let mut response = get(agent, address)?;
     if is_list(address, &response) {
+        let from = landed(&response, address);
         let mut text = String::new();
-        response.into_body().into_reader().take(LIST).read_to_string(&mut text).map_err(|e| e.to_string())?;
-        let next = first_address(&text).ok_or("Liste ohne lesbare Adresse")?;
-        response = open(agent, next)?;
+        Capped::new(response.into_body().into_reader(), LIST).read_to_string(&mut text).map_err(|e| e.to_string())?;
+        // Manche verpacken einen gewöhnlichen Strom als HLS; ohne Umweg über Stücke spielt er sofort.
+        let Some(next) = first_address(&text) else {
+            if !is_hls(&text) {
+                return Err("Liste ohne lesbare Adresse".into());
+            }
+            return sound(Watched::new(Hls::open(agent, &from, &text)?), out);
+        };
+        response = get(agent, next)?;
         if is_list(next, &response) {
             return Err("Liste verweist auf eine Liste".into());
         }
     }
-    let codec = Codec::from_mime(header(&response, "content-type"));
     let interval = header(&response, "icy-metaint").parse().unwrap_or(0);
     let titles = out.clone();
     let body = Watched::new(response.into_body().into_reader());
-    let source = Icy::new(body, interval, move |title| drop(titles.send(Event::Title(title))));
-    let mut decoder = Decoder::open(Box::new(source), codec).map_err(|e| e.to_string())?;
+    sound(Icy::new(body, interval, move |title| drop(titles.send(Event::Title(title)))), out)
+}
+
+fn sound(source: impl Read + Send + 'static, out: &SyncSender<Event>) -> Result<Gone, String> {
+    let mut decoder = Decoder::open(Box::new(source)).map_err(|e| e.to_string())?;
     loop {
         let mut sound = Vec::new();
         match decoder.next(&mut sound) {
             Ok(rate) if out.send(Event::Sound(sound, rate)).is_err() => return Ok(Gone),
             Ok(_) => {}
-            Err(e @ (Fault::Ended | Fault::Unsupported(_))) => return Err(e.to_string()),
+            Err(e) => return Err(e.to_string()),
         }
     }
 }
 
-type Response = ureq::http::Response<ureq::Body>;
+pub type Response = ureq::http::Response<ureq::Body>;
 
-fn open(agent: &Agent, address: &str) -> Result<Response, String> {
+pub fn get(agent: &Agent, address: &str) -> Result<Response, String> {
     agent.get(address).header("Icy-MetaData", "1").call().map_err(|e| e.to_string())
+}
+
+/// Wo die Anfrage nach Weiterleitungen gelandet ist; darauf beziehen sich die Adressen in einer Liste.
+pub fn landed(response: &Response, asked: &str) -> String {
+    let uri = response.get_uri().to_string();
+    if uri.starts_with("http") { uri } else { asked.into() }
+}
+
+pub fn resolve(base: &str, address: &str) -> Result<String, String> {
+    Url::parse(base).and_then(|base| base.join(address)).map(Into::into).map_err(|e| e.to_string())
 }
 
 fn header<'a>(response: &'a Response, name: &str) -> &'a str {
@@ -109,7 +132,8 @@ fn first_address(list: &str) -> Option<&str> {
     let line = list.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))?;
     let path = line.split('?').next()?;
     let plain = ["http://", "https://"].iter().any(|start| line.starts_with(start));
-    (plain && ![".m3u8", ".ts", ".aac", ".m4s"].iter().any(|end| path.ends_with(end))).then_some(line)
+    let piece = [".m3u8", ".ts", ".m4s"].iter().any(|end| path.ends_with(end)) || (path.ends_with(".aac") && is_hls(list));
+    (plain && !piece).then_some(line)
 }
 
 /// Liest in einem eigenen Faden vor und merkt, wenn die Leitung still wird. Der Vorrat ist begrenzt, damit ein
@@ -164,7 +188,8 @@ mod tests {
     #[test]
     fn lists_lead_to_a_stream_but_not_to_pieces() {
         assert_eq!(Some("https://a/x.mp3"), first_address("#EXTM3U\r\n#EXTINF:-1,T\r\nhttps://a/x.mp3\r\nhttps://b\r\n"));
-        for wrong in ["", "#EXTM3U", "teil1.ts", "https://a/1.ts?x", "https://a/b.m3u8", "file:///etc/passwd"] {
+        assert_eq!(Some("https://a/x.aac"), first_address("https://a/x.aac"));
+        for wrong in ["", "#EXTM3U", "teil1.ts", "https://a/1.ts?x", "https://a/b.m3u8", "file:///etc/passwd", "#EXT-X-TARGETDURATION:4\nhttps://a/1.aac"] {
             assert_eq!(None, first_address(wrong), "{wrong}");
         }
     }

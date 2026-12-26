@@ -2,6 +2,8 @@
 #
 # [[block]]  entfernt Sender, deren Name oder Adresse den Text enthält.
 # [[fix]]    ändert Angaben, [[site]] füllt Lücken je Website, [[add]] ergänzt Sender.
+# [[host]]   erlaubt einem bekannten Sender (match = genauer Name) neue Server (allow = ["stream.example.ch"]).
+#            Ohne das bleibt er bei seinen bisherigen; der nächtliche Lauf meldet abgelehnte Adressen.
 [[fix]]
 match = "Couleur3"
 exact = true

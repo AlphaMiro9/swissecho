@@ -1,6 +1,6 @@
 //! Sucht zu jedem Sender einen Stream mit deutlich weniger Datenverbrauch.
 use crate::{clean_name, name_key, sources::agent};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use swissecho_core::Station;
 use ureq::Agent;
 
@@ -43,7 +43,7 @@ fn guesses(url: &str) -> Vec<String> {
     found
 }
 
-fn best(agent: &Agent, s: &Station, entries: &[(String, String, u32)]) -> Option<String> {
+fn best(agent: &Agent, s: &Station, entries: &[(String, String, u32)], fits: impl Fn(&Station, &str) -> bool) -> Option<String> {
     if s.hls || s.url.ends_with(".ogg") {
         return None;
     }
@@ -51,7 +51,7 @@ fn best(agent: &Agent, s: &Station, entries: &[(String, String, u32)]) -> Option
     let mut candidates: Vec<String> =
         entries.iter().filter(|e| e.0 == key && e.1 != s.url && e.2 > 0 && e.2 <= 112).map(|e| e.1.clone()).collect();
     candidates.extend(guesses(&s.url));
-    candidates.retain(|c| *c != s.url);
+    candidates.retain(|c| *c != s.url && fits(s, c));
     if candidates.is_empty() {
         return None;
     }
@@ -66,29 +66,24 @@ fn secure(agent: &Agent, url: String) -> String {
     https.filter(|u| rate(agent, u).is_some()).unwrap_or(url)
 }
 
-/// `raw` sind die unbereinigten Einträge der Quelle mit allen Fassungen eines Senders.
-pub fn find(stations: &mut [Station], raw: &[Station]) {
+/// `raw` sind die unbereinigten Einträge der Quelle mit allen Fassungen eines Senders; `fits` sagt, ob eine Adresse zu ihm gehören darf.
+pub fn find(stations: &mut [Station], raw: &[Station], fits: impl Fn(&Station, &str) -> bool + Sync) {
     let entries: Vec<_> =
         raw.iter().filter(|r| !r.hls).map(|r| (name_key(&clean_name(&r.name)), r.url.clone(), r.bitrate)).collect();
-    let entries = Arc::new(entries);
-    let queue = Arc::new(Mutex::new(stations.iter().cloned().enumerate().collect::<Vec<_>>()));
-    let done = Arc::new(Mutex::new(Vec::new()));
-    let workers: Vec<_> = (0..16)
-        .map(|_| {
-            let (entries, queue, done) = (entries.clone(), queue.clone(), done.clone());
-            std::thread::spawn(move || {
+    let queue = Mutex::new(stations.iter().cloned().enumerate().collect::<Vec<_>>());
+    let done = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            scope.spawn(|| {
                 let agent = agent(8);
                 loop {
                     let Some((index, station)) = queue.lock().unwrap().pop() else { break };
-                    let low = best(&agent, &station, &entries).unwrap_or_default();
+                    let low = best(&agent, &station, &entries, &fits).unwrap_or_default();
                     done.lock().unwrap().push((index, low));
                 }
-            })
-        })
-        .collect();
-    for w in workers {
-        let _ = w.join();
-    }
+            });
+        }
+    });
     for (index, low) in done.lock().unwrap().drain(..) {
         stations[index].low = low;
     }

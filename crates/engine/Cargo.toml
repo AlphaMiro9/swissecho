@@ -7,6 +7,9 @@ description = "SwissEcho auf dem Computer ohne Fenster: nimmt Aufträge an und m
 
 [dependencies]
 jiff = "1"
+# Sucht Chromecasts im eigenen Netz.
+mdns-sd = { version = "0.23", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 swissecho-audio = { path = "../audio" }
@@ -17,3 +20,4 @@ url = "2"
 
 [dev-dependencies]
 ed25519-dalek = "3.0.0"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

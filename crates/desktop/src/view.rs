@@ -11,8 +11,10 @@ use swissecho_core::station::initials;
 use swissecho_core::{Region, Station};
 use swissecho_engine::Phase;
 
+use crate::presence::Press;
 use crate::shows::Pod;
 use crate::state::{Message, Row, Sheet, State, Tab};
+use crate::texts::fill;
 
 pub type Element<'a> = cosmic::Element<'a, Message>;
 
@@ -45,6 +47,12 @@ pub fn glyph<'a>(symbol: &'static [u8], size: u16) -> Element<'a> {
 /// Lange Namen enden mit «…», statt die Zeile zu sprengen.
 pub fn single(line: widget::Text<'_, cosmic::Theme>) -> widget::Text<'_, cosmic::Theme> {
     line.ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+}
+
+/// Ein Knopf, der den Platz mit seinen Nachbarn teilt, mit der Schrift in der Mitte.
+pub fn wide<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a, height: f32, strong: bool) -> button::Button<'a, Message> {
+    let class = if strong { theme::Button::Suggested } else { theme::Button::Standard };
+    button::custom(container(text::body(label)).center(Length::Fill)).padding(0).width(Length::Fill).height(height).class(class)
 }
 
 /// Höchstens zwei Zeilen. Mit «…» rückte libcosmic die zweite Zeile ein, darum endet der Text hier einfach.
@@ -122,6 +130,7 @@ impl State {
             return self.setup_page();
         }
         let content = self.layout(size, field);
+        let content = if self.now.alarm { cosmic::iced::widget::stack![content, self.alarm_banner()].into() } else { content };
         let content = match &self.notice {
             Some((notice, _)) => {
                 let note = text::body(notice).apply(container).padding(12).max_width(420).class(theme::Container::Tooltip);
@@ -319,16 +328,47 @@ impl State {
         }
     }
 
-    pub fn volume(&self) -> Element<'_> {
-        let level = self.settings().volume;
-        row::with_capacity(2)
-            .push(icon::from_name("audio-volume-high-symbolic").size(16))
-            .push(widget::slider(0.0..=1.0, level, Message::Volume).step(0.01_f32).name(self.texts.volume).width(140))
-            .spacing(theme::spacing().space_xxs)
-            .align_y(Alignment::Center)
-            .apply(mouse_area)
-            .on_scroll(move |delta| Message::Volume(level + 0.05 * steps(delta)))
-            .into()
+    /// Lautstärke des Geräts, das spielt.
+    pub fn level(&self) -> f32 {
+        self.now.cast.as_ref().map_or(self.settings().volume, |cast| cast.level)
+    }
+
+    /// Wo es spielt und wie laut. `named`: Es hat Platz für den Namen des Chromecasts.
+    pub fn volume(&self, named: bool) -> Element<'_> {
+        let t = self.texts;
+        let level = self.level();
+        let cast = match &self.now.cast {
+            Some(cast) if named => button::suggested(cast.name.as_str()).leading_icon(sign(icons::CAST_ON)).tooltip(fill(t.cast_on, &[&cast.name])).on_press(Message::Open(Sheet::Cast)).into(),
+            Some(cast) => {
+                let label = fill(t.cast_on, &[&cast.name]);
+                button::icon(sign(icons::CAST_ON)).selected(true).name(label.clone()).tooltip(label).on_press(Message::Open(Sheet::Cast)).into()
+            }
+            None => Element::from(button::icon(sign(icons::CAST)).name(t.cast).tooltip(t.cast).on_press(Message::Open(Sheet::Cast))),
+        };
+        // Manche Verstärker regeln die Lautstärke selbst.
+        let fixed = self.now.cast.as_ref().is_some_and(|cast| cast.fixed);
+        let slider = (!fixed).then(|| {
+            row::with_capacity(2)
+                .push(icon::from_name("audio-volume-high-symbolic").size(16))
+                .push(widget::slider(0.0..=1.0, level, Message::Volume).step(0.01_f32).name(t.volume).width(140))
+                .spacing(theme::spacing().space_xxs)
+                .align_y(Alignment::Center)
+                .apply(mouse_area)
+                .on_scroll(move |delta| Message::Volume(level + 0.05 * steps(delta)))
+        });
+        row::with_capacity(2).push(cast).push_maybe(slider).spacing(theme::spacing().space_xs).align_y(Alignment::Center).into()
+    }
+
+    /// Während der Wecker läutet: Schlummern oder aus, beides gross genug für verschlafene Augen.
+    fn alarm_banner(&self) -> Element<'_> {
+        let t = self.texts;
+        let space = theme::spacing();
+        let buttons = row::with_capacity(2)
+            .push(wide(t.snooze, 48.0, true).on_press(Message::Snooze))
+            .push(wide(t.alarm_stop, 48.0, false).on_press(Message::Press(Press::Pause)))
+            .spacing(space.space_xs);
+        let content = column::with_capacity(2).push(text::title3(t.alarm_rings)).push(buttons).spacing(space.space_s);
+        container(content).padding(space.space_s).width(Length::Fill).max_width(440).class(theme::Container::Dialog(true)).apply(container).center_x(Length::Fill).padding(space.space_s).into()
     }
 
     /// Leiste unten; ein Klick darauf öffnet den grossen Player.
@@ -350,7 +390,7 @@ impl State {
                 .on_press(Message::Player(true));
             row::with_capacity(3)
                 .push(open)
-                .push_maybe((size.width >= NARROW - SIDE).then(|| self.volume()))
+                .push_maybe((size.width >= NARROW - SIDE).then(|| self.volume(false)))
                 .push(self.main_button().medium())
                 .spacing(space.space_s)
                 .align_y(Alignment::Center)

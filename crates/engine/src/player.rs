@@ -11,6 +11,9 @@ use swissecho_core::Station;
 use swissecho_core::library::Buffer;
 use ureq::Agent;
 
+use crate::alarm::{self, Alarm};
+use crate::away::{Away, Source, Turn};
+use crate::cast::Device;
 use crate::episode::{Clip, Episode, Over};
 use crate::pulse::{Meter, Pulse};
 use crate::record::Recording;
@@ -20,6 +23,8 @@ use crate::voice::{Flow, Gains, Voice};
 
 /// So oft wird nachgefüllt; der Puffer der Ausgabe reicht für ein Vielfaches davon.
 const TICK: Duration = Duration::from_millis(10);
+/// Spielt ein anderes Gerät, gibt es hier nur Meldungen abzuholen.
+const AWAY: Duration = Duration::from_millis(50);
 /// Ohne Lautsprecher nicht ständig neu suchen.
 const SEARCH: Duration = Duration::from_secs(2);
 /// So weit lässt sich zurückspulen, und so lange lädt eine Pause weiter.
@@ -57,6 +62,21 @@ pub enum Command {
     Volume(f32),
     /// Gilt ab dem nächsten Sender.
     Prefer(Prefer),
+    /// Auf diesem Chromecast weiterspielen, ohne Gerät wieder hier.
+    Cast(Option<Device>),
+    /// Lautstärke des Chromecasts.
+    Level(f32),
+    /// Mit diesem Sender wecken, ohne Sender mit dem eingebauten Ton.
+    Wake(Option<Box<Station>>),
+}
+
+/// Der Chromecast, auf dem es spielt.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Remote {
+    pub name: String,
+    pub level: f32,
+    /// Manche Geräte, etwa an Verstärkern, regeln ihre Lautstärke selbst.
+    pub fixed: bool,
 }
 
 /// Wie gestreamt wird.
@@ -118,6 +138,11 @@ pub struct Snapshot {
     pub recorded: Option<Recorded>,
     /// Angefangene Minuten bis zum Ausschalten, 0 ohne Schlaftimer.
     pub sleep: u16,
+    pub cast: Option<Remote>,
+    /// Name des Chromecasts, der sich zuletzt verabschiedet hat, bis wieder etwas spielt.
+    pub left: Option<String>,
+    /// Ob der Wecker läutet.
+    pub alarm: bool,
 }
 
 /// Wohin der Ton geht. Tests setzen hier ein eigenes Gerät ein.
@@ -184,6 +209,10 @@ impl Engine {
                 searched: None,
                 track: None,
                 episode: None,
+                source: None,
+                away: None,
+                alarm: None,
+                bell: None,
             };
             player.tidy();
             player.run(&commands);
@@ -244,6 +273,12 @@ struct Player<C, O> {
     /// Es läuft ein Sender oder eine Folge, nie beides.
     track: Option<Track>,
     episode: Option<Episode>,
+    /// Woraus `track` oder `episode` entstand, für die Übergabe an einen Chromecast.
+    source: Option<Source>,
+    away: Option<Away>,
+    alarm: Option<Alarm>,
+    /// Der eingebaute Weckton, wenn der Sender nicht kommt.
+    bell: Option<Voice>,
 }
 
 impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C, O> {
@@ -259,7 +294,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
 
     fn run(&mut self, commands: &Receiver<Command>) {
         loop {
-            let command = if self.track.is_some() || self.episode.is_some() {
+            let command = if self.away.is_some() {
+                commands.recv_timeout(AWAY)
+            } else if self.sounding() {
                 commands.recv_timeout(TICK)
             } else {
                 commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -267,47 +304,36 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             match command {
                 Ok(command) => self.obey(command),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return self.leave(),
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.leave();
+                    if let Some(away) = self.away.take() {
+                        away.close();
+                    }
+                    return;
+                }
             }
             self.doze();
+            self.follow();
             self.pump();
             self.measure();
+            self.rouse();
         }
+    }
+
+    fn sounding(&self) -> bool {
+        self.track.is_some() || self.episode.is_some() || self.bell.is_some()
     }
 
     fn obey(&mut self, command: Command) {
         match command {
-            Command::Play(station) => {
-                self.leave();
-                let tape = Arc::new(Tape::new(&self.places.cache));
-                self.track = Some(Track::new(tape.clone()));
-                self.state = Snapshot {
-                    phase: Phase::Connecting,
-                    station: Some((*station).clone()),
-                    recorded: self.state.recorded.take(),
-                    sleep: self.state.sleep,
-                    ..Default::default()
-                };
-                let (agent, thrifty) = (self.agent.clone(), self.prefer.thrifty);
-                std::thread::spawn(move || stream::load(&agent, &station, thrifty, &tape));
-                self.publish();
-            }
-            Command::Episode(clip) => {
-                self.leave();
-                self.state = Snapshot {
-                    phase: Phase::Connecting,
-                    clip: Some(clip.url.clone()),
-                    position: clip.from as u32,
-                    recorded: self.state.recorded.take(),
-                    sleep: self.state.sleep,
-                    ..Default::default()
-                };
-                self.episode = Some(Episode::start(&self.agent, *clip, self.speed));
-                self.publish();
-            }
+            Command::Play(station) => self.begin(Source::Station(station)),
+            Command::Episode(clip) => self.begin(Source::Clip(clip)),
             Command::Seek(seconds) => self.seek(f64::from(seconds)),
             Command::Speed(speed) => {
                 self.speed = f64::from(speed.clamp(0.5, 3.0));
+                if let Some(away) = &mut self.away {
+                    away.set_speed(self.speed);
+                }
                 if let Some(episode) = &mut self.episode {
                     episode.voice.set_speed(self.speed);
                 }
@@ -315,6 +341,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             Command::Stop => self.stop(),
             Command::Pause => self.pause(),
             Command::Resume => {
+                if let Some(away) = &mut self.away {
+                    away.resume();
+                }
                 if let Some(episode) = &mut self.episode {
                     episode.paused = false;
                     episode.voice.fed = Instant::now();
@@ -329,6 +358,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
                 }
             }
             Command::Jump(seconds) => {
+                if let Some(away) = &mut self.away {
+                    away.seek(away.position() + f64::from(seconds));
+                }
                 if let Some(episode) = &self.episode {
                     let to = episode.voice.position + f64::from(seconds);
                     self.seek(to);
@@ -341,20 +373,160 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             Command::Behind(seconds) => self.go(f64::from(seconds)),
             Command::Record(on) => self.record(on),
             Command::Sleep(minutes) => {
-                self.sleep = (minutes > 0 && (self.track.is_some() || self.episode.is_some())).then(|| Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
-                self.volume.set(self.level);
+                self.sleep = (minutes > 0 && self.source.is_some()).then(|| Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
+                self.balance();
             }
             Command::Tone(gains) => {
                 self.gains = gains;
-                if let Some(voice) = voice(&mut self.track, &mut self.episode) {
+                if let Some(voice) = voice(&mut self.track, &mut self.episode, &mut self.bell) {
                     voice.set_tone(gains);
                 }
             }
             Command::Volume(level) => {
                 self.level = level;
-                self.volume.set(level);
+                self.balance();
             }
             Command::Prefer(prefer) => self.prefer = prefer,
+            Command::Cast(device) => self.hand_over(device),
+            Command::Level(level) => {
+                if let Some(away) = &mut self.away {
+                    away.set_level(level);
+                }
+            }
+            Command::Wake(station) => self.wake(station),
+        }
+    }
+
+    /// Stellt die Lautstärke auf das Gewünschte; ein Wecker beginnt leise und wird lauter.
+    fn balance(&self) {
+        self.volume.set(self.alarm.as_ref().map_or(self.level, |alarm| alarm.volume(self.level)));
+    }
+
+    fn wake(&mut self, station: Option<Box<Station>>) {
+        // Geweckt wird hier, nicht im Wohnzimmer.
+        self.away = None;
+        self.state.cast = None;
+        // Ein Schlaftimer vom Vorabend soll den Wecker nicht abstellen.
+        self.sleep = None;
+        self.state.sleep = 0;
+        match station {
+            Some(station) => self.begin(Source::Station(station)),
+            None => self.ring(),
+        }
+        self.alarm = Some(Alarm::new());
+        self.state.alarm = true;
+        self.balance();
+        self.publish();
+    }
+
+    /// Der Sender kommt nicht: mit dem eingebauten Ton trotzdem wecken.
+    fn ring(&mut self) {
+        let alarm = self.alarm.take();
+        self.leave();
+        self.alarm = alarm;
+        self.state = Snapshot { phase: Phase::Connecting, station: self.state.station.take(), recorded: self.state.recorded.take(), alarm: self.state.alarm, ..Default::default() };
+        self.bell = Some(Voice::new(alarm::bell(), 1.0));
+        self.publish();
+    }
+
+    fn rouse(&mut self) {
+        let Some(alarm) = &mut self.alarm else { return };
+        let heard = matches!(self.state.phase, Phase::Playing);
+        match alarm.follow(heard, self.bell.is_some()) {
+            alarm::Turn::Go => self.balance(),
+            alarm::Turn::Ring => self.ring(),
+            alarm::Turn::Stop => self.stop(),
+        }
+    }
+
+    fn begin(&mut self, source: Source) {
+        self.leave();
+        let (station, clip) = match &source {
+            Source::Station(station) => (Some((**station).clone()), None),
+            Source::Clip(clip) => (None, Some(clip)),
+        };
+        self.state = Snapshot {
+            phase: Phase::Connecting,
+            station,
+            position: clip.map_or(0, |clip| clip.from as u32),
+            clip: clip.map(|clip| clip.url.clone()),
+            recorded: self.state.recorded.take(),
+            sleep: self.state.sleep,
+            cast: self.state.cast.take(),
+            ..Default::default()
+        };
+        self.source = Some(source.clone());
+        if let Some(away) = &mut self.away {
+            away.play(source, true, self.prefer.thrifty);
+        } else {
+            match source {
+                Source::Station(station) => {
+                    let tape = Arc::new(Tape::new(&self.places.cache));
+                    self.track = Some(Track::new(tape.clone()));
+                    let (agent, thrifty) = (self.agent.clone(), self.prefer.thrifty);
+                    std::thread::spawn(move || stream::load(&agent, &station, thrifty, &tape));
+                }
+                Source::Clip(clip) => self.episode = Some(Episode::start(&self.agent, *clip, self.speed)),
+            }
+        }
+        self.publish();
+    }
+
+    /// Übergibt, was gerade läuft, samt Stelle.
+    fn hand_over(&mut self, device: Option<Device>) {
+        if device.is_none() && self.away.is_none() {
+            return;
+        }
+        let playing = !matches!(self.state.phase, Phase::Idle | Phase::Paused);
+        let place = self.away.as_ref().map(Away::position).or(self.episode.as_ref().map(|e| e.voice.position));
+        let mut source = self.source.clone();
+        if let (Some(Source::Clip(clip)), Some(place)) = (&mut source, place) {
+            clip.from = place;
+        }
+        // Vorrat und Aufnahme gehören zum Stream auf dem Computer.
+        self.leave();
+        self.away = device.map(|device| Away::new(device, self.speed));
+        self.state.cast = self.away.as_ref().map(Away::remote);
+        self.state.left = None;
+        match (source, &mut self.away) {
+            (Some(source), _) if playing => self.begin(source),
+            // Angehalten bleibt angehalten; die Stelle gilt auch dort.
+            (Some(source), Some(away)) => {
+                away.play(source.clone(), false, self.prefer.thrifty);
+                self.source = Some(source);
+                self.state.phase = Phase::Paused;
+                (self.state.available, self.state.behind) = (0, 0);
+                self.publish();
+            }
+            _ => self.stop(),
+        }
+    }
+
+    /// Hält den Zustand auf dem Stand des Chromecasts.
+    fn follow(&mut self) {
+        let Some(away) = &mut self.away else { return };
+        match away.follow() {
+            Some(Turn::Over(over)) => self.end(over),
+            Some(Turn::Stopped) => self.stop(),
+            Some(Turn::Left) => {
+                // Leise weiterwarten, statt unerwartet am Computer loszulegen.
+                self.state.position = away.position() as u32;
+                let name = away.remote().name;
+                self.away = None;
+                self.stop();
+                self.state.left = Some(name);
+                self.publish();
+            }
+            None => {
+                let new = (away.phase(), Some(away.remote()));
+                let place = if away.is_clip() { (away.position() as u32, away.length as u32) } else { (self.state.position, self.state.duration) };
+                let s = &mut self.state;
+                if (s.phase, &s.cast, (s.position, s.duration)) != (new.0, &new.1, place) {
+                    (s.phase, s.cast) = new;
+                    (s.position, s.duration) = place;
+                    self.publish();
+                }
+            }
         }
     }
 
@@ -363,20 +535,29 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         self.finish();
         self.track = None;
         self.episode = None;
+        self.source = None;
+        self.bell = None;
+        self.alarm = None;
         self.speaker = None;
         self.searched = None;
     }
 
     fn stop(&mut self) {
         self.leave();
+        if let Some(away) = &mut self.away {
+            away.stop();
+        }
         self.sleep = None;
-        self.volume.set(self.level);
+        self.balance();
         let old = std::mem::take(&mut self.state);
-        self.state = Snapshot { station: old.station, clip: old.clip, position: old.position, duration: old.duration, recorded: old.recorded, ..Default::default() };
+        self.state = Snapshot { station: old.station, clip: old.clip, position: old.position, duration: old.duration, recorded: old.recorded, cast: self.away.as_ref().map(Away::remote), ..Default::default() };
         self.publish();
     }
 
     fn seek(&mut self, seconds: f64) {
+        if let Some(away) = &mut self.away {
+            return away.seek(seconds);
+        }
         let Some(episode) = &mut self.episode else { return };
         episode.seek(seconds);
         // Was noch in der Ausgabe liegt, klänge nach dem Sprung nach.
@@ -388,6 +569,10 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         if let Some(episode) = &mut self.episode {
             episode.paused = true;
         }
+        // Wer den Wecker anhält, ist wach; der Vorrat muss nicht weiterladen.
+        if self.alarm.is_some() {
+            return self.stop();
+        }
         if let Some(track) = &mut self.track {
             // Vor dem ersten Ton gibt es nichts anzuhalten.
             if self.state.phase == Phase::Connecting {
@@ -395,6 +580,8 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             }
             track.paused.get_or_insert_with(Instant::now);
             track.live = false;
+        } else if let Some(away) = self.away.as_mut().filter(|away| away.source.is_some()) {
+            away.pause();
         } else if self.episode.is_none() {
             return;
         }
@@ -402,7 +589,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         self.speaker = None;
         // Wer pausiert, braucht keinen Schlaftimer mehr.
         self.sleep = None;
-        self.volume.set(self.level);
+        self.balance();
         self.enter(Phase::Paused);
     }
 
@@ -500,12 +687,12 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     /// Schiebt so viel Ton weiter, wie die Ausgabe gerade nimmt.
     fn pump(&mut self) {
         let paused = self.track.as_ref().is_some_and(|t| t.paused.is_some()) || self.episode.as_ref().is_some_and(|e| e.paused);
-        if paused || (self.track.is_none() && self.episode.is_none()) || !self.listen() {
+        if paused || !self.sounding() || !self.listen() {
             return;
         }
         loop {
             let Some(speaker) = &mut self.speaker else { return };
-            let Some(voice) = voice(&mut self.track, &mut self.episode) else { return };
+            let Some(voice) = voice(&mut self.track, &mut self.episode, &mut self.bell) else { return };
             if !voice.drain(speaker.as_mut(), &mut self.meter) {
                 return;
             }
@@ -513,7 +700,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             let flow = if self.track.as_mut().is_some_and(|t| t.saving(self.prefer.buffer)) {
                 Flow::Dry
             } else {
-                let Some(voice) = self::voice(&mut self.track, &mut self.episode) else { return };
+                let Some(voice) = self::voice(&mut self.track, &mut self.episode, &mut self.bell) else { return };
                 voice.next(rate, self.gains)
             };
             match flow {
@@ -564,8 +751,8 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     fn end(&mut self, over: Over) {
         self.leave();
         self.sleep = None;
-        self.volume.set(self.level);
-        self.state = Snapshot { clip: self.state.clip.take(), position: self.state.position, duration: self.state.duration, over: Some(over), ..Default::default() };
+        self.balance();
+        self.state = Snapshot { clip: self.state.clip.take(), position: self.state.position, duration: self.state.duration, over: Some(over), cast: self.away.as_ref().map(Away::remote), ..Default::default() };
         self.publish();
     }
 
@@ -631,11 +818,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     }
 }
 
-fn voice<'a>(track: &'a mut Option<Track>, episode: &'a mut Option<Episode>) -> Option<&'a mut Voice> {
-    match track {
-        Some(track) => Some(&mut track.voice),
-        None => episode.as_mut().map(|e| &mut e.voice),
-    }
+fn voice<'a>(track: &'a mut Option<Track>, episode: &'a mut Option<Episode>, bell: &'a mut Option<Voice>) -> Option<&'a mut Voice> {
+    let playing = track.as_mut().map(|t| &mut t.voice).or(episode.as_mut().map(|e| &mut e.voice));
+    playing.or(bell.as_mut())
 }
 
 /// Startet den Decoder an der Stelle `from`.

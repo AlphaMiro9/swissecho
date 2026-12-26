@@ -36,6 +36,14 @@ impl Logos {
     }
 }
 
+/// Das Logo als PNG, für die Anzeige des Systems.
+pub fn png(name: &str) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(LOGOS.get_file(name)?.contents(), ImageFormat::WebP).ok()?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut out, ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 fn load(name: &str) -> Option<Logo> {
     let picture = image::load_from_memory_with_format(LOGOS.get_file(name)?.contents(), ImageFormat::WebP).ok()?.into_rgba8();
     let ground = ground(&picture);

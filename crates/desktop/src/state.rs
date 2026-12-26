@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use swissecho_core::alarm::days_ahead;
 use swissecho_core::ear::{Ear, Heard};
 use swissecho_core::favorites::{self, Group};
 use swissecho_core::library::{self, Buffer, Library, Played, Quality, Settings, Show, song_of};
@@ -10,10 +11,12 @@ use swissecho_core::programme::{self, Airing};
 use swissecho_core::search::fold;
 use swissecho_core::taste::{Kind as Taste, Moment, Profile, Wish};
 use swissecho_core::{Catalog, Filter, Region, Station, places, search};
+use swissecho_engine::cast::Device;
 use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Snapshot};
 
 use crate::logos::Logos;
 use crate::map::View;
+use crate::presence::Press;
 use crate::shows::{Item, Pod, Shows};
 use crate::texts::{self, Texts, fill};
 
@@ -21,6 +24,13 @@ const CATALOG: &[u8] = include_bytes!("../../../android/app/src/main/assets/cata
 /// So viele Sender fasst die Senderwahl.
 const DIAL: usize = 60;
 const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+/// So lange schlummert der Wecker, wie auf dem Handy.
+const SNOOZE: i64 = 10 * MINUTE;
+/// Schlief der Computer zur Weckzeit, läutet er so lange noch nachträglich.
+const LATE: i64 = 15 * MINUTE;
+/// Steht ein Wecker so bald bevor, schläft der Computer nicht von selbst ein.
+const SOON: i64 = 12 * HOUR;
 /// Unterscheidet beim Mitzählen Sendungen von Sendern.
 const SHOW: &str = "sendung:";
 
@@ -62,6 +72,8 @@ pub enum Sheet {
     Group(String, Option<String>),
     Missing,
     Speed,
+    /// Wo es spielt.
+    Cast,
     /// Was sich mit einem Podcast oder einer Folge tun lässt.
     Show(Show),
     Episode(Box<Item>),
@@ -113,6 +125,14 @@ pub enum Change {
     Gains([f32; 5]),
     Personal(bool),
     Onboarded(bool),
+    Alarm(bool),
+    /// Minuten nach Mitternacht.
+    AlarmTime(u16),
+    /// Schaltet diesen Wochentag um; Montag ist 0.
+    AlarmDay(u8),
+    AlarmStation(String),
+    /// Das Schlummern beenden; der gewohnte Wecker bleibt gestellt.
+    Awake,
 }
 
 #[derive(Clone, Debug)]
@@ -174,7 +194,14 @@ pub enum Message {
     Update,
     Export,
     Import,
+    /// Auf diesem Chromecast weiterspielen, ohne Gerät wieder am Computer.
+    Cast(Option<Device>),
+    Snooze,
     // Von aussen
+    Press(Press),
+    Devices(Vec<Device>),
+    /// Die Suche nach Geräten geht gerade nicht.
+    NoDevices,
     Now(Box<Snapshot>),
     Tick(Clock),
     Popular(Option<Vec<String>>),
@@ -217,6 +244,9 @@ pub enum Action {
     Drop(String),
     /// Mit dem Laden warten, solange das Netz Daten kostet.
     Hold(bool),
+    /// Das Fenster zeigen, wenn möglich zuvorderst.
+    Raise(Option<String>),
+    Quit,
 }
 
 /// Zeit und Netz, wie sie das Fenster alle paar Sekunden meldet.
@@ -227,6 +257,9 @@ pub struct Clock {
     /// Läuft gleichmässig, auch wenn jemand die Uhr stellt.
     pub steady: u64,
     pub hour: u32,
+    /// Sekunden seit Mitternacht nach der Uhr an der Wand, und der Wochentag ab Montag gleich 0.
+    pub seconds: u32,
+    pub weekday: u8,
     pub moment: Moment,
     pub metered: bool,
     pub calm: bool,
@@ -321,6 +354,10 @@ pub struct State {
     pub notice: Option<(String, u64)>,
     /// Weil das Netz Daten kostet, spielt gerade nichts.
     pub blocked: bool,
+    /// Chromecasts in der Nähe, solange danach gesucht wird.
+    pub devices: Vec<Device>,
+    /// Wann es das nächste Mal läutet.
+    pub alarm_due: Option<i64>,
 
     /// Das System wünscht wenig Bewegung.
     pub calm: bool,
@@ -379,6 +416,8 @@ impl State {
             recordings: Vec::new(),
             notice: None,
             blocked: false,
+            devices: Vec::new(),
+            alarm_due: None,
             logos: Logos::default(),
             pulse: Pulse::default(),
         };
@@ -602,6 +641,9 @@ impl State {
         {
             self.changed |= self.library.add_title(&station.name, &self.now.title, self.clock.now);
         }
+        if let Some(name) = self.now.left.clone().filter(|_| old.left != self.now.left) {
+            self.say(fill(t.cast_ended, &[&name]));
+        }
         if old.recorded != self.now.recorded {
             match self.now.recorded {
                 Some(Recorded::Saved(_)) => self.say(t.record_saved),
@@ -647,6 +689,72 @@ impl State {
         out
     }
 
+    /// Rechnet aus, wann es das nächste Mal läutet.
+    fn plan(&mut self) {
+        let (s, clock) = (&self.library.settings, &self.clock);
+        let regular = s.alarm.then(|| {
+            let ahead = days_ahead(s.alarm_minutes, (clock.seconds / 60) as u16, clock.weekday, s.alarm_days);
+            let minutes = i64::from(ahead) * 24 * 60 + i64::from(s.alarm_minutes);
+            clock.now - i64::from(clock.seconds) * 1000 + minutes * MINUTE
+        });
+        self.alarm_due = regular.into_iter().chain((s.alarm_snooze > 0).then_some(s.alarm_snooze)).min();
+    }
+
+    pub fn alarm_soon(&self) -> bool {
+        self.alarm_due.is_some_and(|due| due - self.clock.now < SOON)
+    }
+
+    /// Ob die App ohne Fenster weiterlebt.
+    pub fn stays(&self) -> bool {
+        self.now.phase != Phase::Idle || self.alarm_due.is_some()
+    }
+
+    /// Der Sender, mit dem geweckt wird, solange keiner gewählt ist: der aktuelle, sonst ein Favorit.
+    pub fn alarm_station(&self) -> Option<&Station> {
+        let chosen = self.station(&self.settings().alarm_station).or(self.now.station.as_ref());
+        chosen.or_else(|| self.library.favorites().chain(&self.suggested).find_map(|id| self.station(id)))
+    }
+
+    fn ring(&mut self) -> Vec<Action> {
+        let settings = &mut self.library.settings;
+        // Ohne Wochentage läutet er einmal, ein Schlummern gehört noch dazu.
+        if settings.alarm_snooze == 0 && settings.alarm_days == 0 {
+            settings.alarm = false;
+        }
+        settings.alarm_snooze = 0;
+        self.changed = true;
+        let station = self.alarm_station().cloned();
+        self.now.station = station.clone();
+        self.clip = None;
+        self.shows.asked = false;
+        self.browsing = None;
+        self.sheet = None;
+        self.blocked = false;
+        // Wo das Netz Daten kostet, läutet der eingebaute Ton.
+        let station = station.filter(|_| self.free()).map(Box::new);
+        vec![Action::Engine(self.prefer()), Action::Engine(Command::Wake(station)), Action::Raise(None)]
+    }
+
+    fn pressed(&mut self, press: Press) -> Vec<Action> {
+        match press {
+            Press::Show(token) => vec![Action::Raise(token)],
+            Press::Play if self.active() => Vec::new(),
+            Press::Pause if !self.active() => Vec::new(),
+            Press::Toggle | Press::Play | Press::Pause => self.update(Message::Toggle),
+            Press::Dial(step) if self.clip.is_none() => self.update(Message::Dial(step)),
+            Press::Dial(_) => Vec::new(),
+            Press::Jump(seconds) => vec![Action::Engine(Command::Jump(seconds))],
+            Press::Seek(at) if self.clip.is_some() => {
+                self.now.position = at as u32;
+                vec![Action::Engine(Command::Seek(at))]
+            }
+            Press::Seek(_) => Vec::new(),
+            Press::Volume(level) => self.update(Message::Volume(level)),
+            Press::Snooze => self.update(Message::Snooze),
+            Press::Quit => vec![Action::Quit],
+        }
+    }
+
     /// Fragt nach, was veraltet ist.
     fn tick(&mut self, clock: Clock) -> Vec<Action> {
         let mut out = Vec::new();
@@ -656,6 +764,15 @@ impl State {
             out.extend(self.restrict());
         }
         self.clock = clock;
+        if let Some(due) = self.alarm_due.filter(|due| *due <= clock.now) {
+            if clock.now - due < LATE {
+                out.extend(self.ring());
+            } else if self.settings().alarm_snooze > 0 {
+                self.library.settings.alarm_snooze = 0;
+                self.changed = true;
+            }
+        }
+        self.plan();
         if !self.started {
             out.push(Action::Hold(!self.free()));
         }
@@ -773,7 +890,20 @@ impl State {
                 self.tab = Tab::Home;
                 self.open = false;
             }
+            Change::Alarm(on) => {
+                settings.alarm = on;
+                settings.alarm_snooze = 0;
+                if on && settings.alarm_station.is_empty() {
+                    let id = self.alarm_station().map(|s| s.id.clone()).unwrap_or_default();
+                    self.library.settings.alarm_station = id;
+                }
+            }
+            Change::AlarmTime(minutes) => settings.alarm_minutes = minutes,
+            Change::AlarmDay(day) => settings.alarm_days ^= 1 << day,
+            Change::AlarmStation(id) => settings.alarm_station = id,
+            Change::Awake => settings.alarm_snooze = 0,
         }
+        self.plan();
         out
     }
 
@@ -937,7 +1067,13 @@ impl State {
                 return vec![Action::Engine(command)];
             }
             Message::Volume(level) => {
-                self.library.settings.volume = level.clamp(0.0, 1.0);
+                let level = level.clamp(0.0, 1.0);
+                // Der Regler gilt für das Gerät, das spielt.
+                if let Some(cast) = &mut self.now.cast {
+                    cast.level = level;
+                    return vec![Action::Engine(Command::Level(level))];
+                }
+                self.library.settings.volume = level;
                 self.changed = true;
                 return vec![Action::Engine(Command::Volume(self.settings().volume))];
             }
@@ -1079,6 +1215,25 @@ impl State {
             Message::Update => return vec![Action::Update],
             Message::Export => return vec![Action::Export(self.library.backup())],
             Message::Import => return vec![Action::Import],
+
+            Message::Cast(device) => {
+                self.sheet = None;
+                return vec![Action::Engine(Command::Cast(device))];
+            }
+            Message::Snooze => {
+                if self.now.alarm {
+                    self.library.settings.alarm_snooze = self.clock.now + SNOOZE;
+                    self.changed = true;
+                    self.plan();
+                    return vec![Action::Engine(Command::Stop)];
+                }
+            }
+            Message::Press(press) => return self.pressed(press),
+            Message::Devices(devices) => self.devices = devices,
+            Message::NoDevices => {
+                self.sheet = None;
+                self.say(t.cast_failed);
+            }
 
             Message::Now(now) => {
                 self.blocked &= now.phase == Phase::Idle;

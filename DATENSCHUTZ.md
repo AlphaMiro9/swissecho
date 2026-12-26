@@ -29,7 +29,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext oder die Nummer des geöffneten Podcasts) | Apple (itunes.apple.com, mzstatic.com) |
 | Podcast-Folgen und ihre Bilder; bei abonnierten Podcasts fragt die App beim Öffnen nach neuen Folgen | Server, die der jeweilige Podcast angibt |
 | Neue Senderliste, höchstens einmal täglich, nach einem Fehlschlag nach einer Stunde wieder; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
-| Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast |
+| Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast. Am Computer sucht SwissEcho nur danach, solange die Auswahl der Geräte offen ist |
 
 Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext; am Computer sucht DuckDuckGo im Web. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst.
 

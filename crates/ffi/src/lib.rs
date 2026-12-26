@@ -322,6 +322,7 @@ pub struct CastMedia {
 pub struct CastStatus {
     pub phase: CastPhase,
     pub position: f64,
+    pub reports: u64,
     pub duration: f64,
     pub speed: f64,
     pub volume: f64,
@@ -375,6 +376,7 @@ impl CastTalk {
                 Phase::Closed => CastPhase::Closed,
             },
             position: s.position,
+            reports: s.reports,
             duration: s.duration,
             speed: s.speed,
             volume: s.volume,

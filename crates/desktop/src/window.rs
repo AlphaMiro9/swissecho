@@ -8,13 +8,15 @@ use cosmic::app::{Core, Settings, Task};
 use cosmic::dialog::file_chooser;
 use cosmic::iced::futures::{Stream, stream};
 use cosmic::iced::widget::scrollable::AbsoluteOffset;
+use cosmic::iced::window;
 use cosmic::iced::keyboard::{self, Key, key::Named};
 use cosmic::iced::{Limits, Size, Subscription};
 use cosmic::{Application, ApplicationExt, Element, Theme, executor};
 use swissecho_core::library::BACKUP;
 use swissecho_core::taste::{Moment, Profile};
 use swissecho_core::{Catalog, Library, Station};
-use swissecho_engine::loader::{Loader, Report};
+use swissecho_engine::cast::Search;
+use swissecho_engine::loader::Loader;
 use swissecho_engine::podcasts::{Podcasts, tidy};
 use swissecho_engine::store::{self, Loaded, Store};
 use swissecho_engine::web::Web;
@@ -23,9 +25,10 @@ use tokio::sync::{mpsc, watch};
 
 use crate::platform::{self, Start};
 use crate::player::{BACK, FORWARD};
+use crate::presence::Face;
 use crate::shows::{Place, Pod};
-use crate::state::{self, Action, Clock, Popular, State, Tab, shipped};
-use crate::{APP_ID, favorites, shows};
+use crate::state::{self, Action, Clock, Popular, Sheet, State, Tab, shipped};
+use crate::{APP_ID, favorites, logos, shows};
 
 const LIBRARY: &str = "bibliothek.json";
 /// Gelerntes liegt für sich, damit es sich einzeln löschen lässt.
@@ -49,15 +52,21 @@ const BEAT: Duration = Duration::from_secs(2);
 /// So lange muss die Senderwahl stillstehen, bis der Sender spielt.
 const REST: Duration = Duration::from_millis(110);
 
+const SIZE: Size = Size::new(1180.0, 760.0);
+const LEAST: Size = Size::new(360.0, 480.0);
+
 pub fn open() -> cosmic::iced::Result {
-    let limits = Limits::NONE.min_width(360.0).min_height(480.0);
-    platform::run::<Window>(Settings::default().size(Size::new(1180.0, 760.0)).size_limits(limits))
+    let limits = Limits::NONE.min_width(LEAST.width).min_height(LEAST.height);
+    // Ob mit dem Fenster auch die App endet, entscheidet sie selbst.
+    platform::run::<Window>(Settings::default().size(SIZE).size_limits(limits).exit_on_close(false))
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     State(state::Message),
     Theme(Theme),
+    /// Das Schliessen dieses Fensters ist gewünscht.
+    Shut(window::Id),
     Key(Key, keyboard::Modifiers),
     Leave,
 }
@@ -74,6 +83,13 @@ struct Window {
     web: Arc<Web>,
     podcasts: Arc<Podcasts>,
     loader: Loader,
+    /// Läuft, solange die Wahl der Geräte offen ist.
+    search: Option<Search>,
+    found: mpsc::UnboundedSender<state::Message>,
+    face: watch::Sender<Face>,
+    /// Das Fenster ist zu, die App spielt weiter.
+    hidden: bool,
+    size: Size,
 }
 
 /// Zeit in diesem Moment. Netz und Bewegung fragt erst [`beats`], sonst wartete der Start auf ein träges System.
@@ -86,6 +102,8 @@ fn clock(start: Instant) -> Clock {
         now: now.timestamp().as_millisecond(),
         steady: start.elapsed().as_millis() as u64,
         hour,
+        seconds: hour * 3600 + now.minute() as u32 * 60 + now.second() as u32,
+        weekday: now.weekday().to_monday_zero_offset() as u8,
         moment: Moment::new(day, hour, weekend),
         metered: false,
         calm: false,
@@ -177,6 +195,11 @@ impl Window {
                 self.loader.hold(on);
                 Task::none()
             }
+            Action::Raise(token) => self.raise(token),
+            Action::Quit => {
+                self.save();
+                cosmic::iced::exit()
+            }
             Action::Delete(path) => {
                 if let Err(e) = std::fs::remove_file(&path) {
                     tracing::error!("Aufnahme löschen: {e}");
@@ -225,7 +248,68 @@ impl Window {
         if self.state.popular.time != popular {
             self.cache.save(POPULAR, &self.state.popular);
         }
+        self.look_around();
+        self.show();
         Task::batch(actions.into_iter().map(|action| self.act(action)).collect::<Vec<_>>())
+    }
+
+    /// Sucht Geräte, solange jemand eines auswählen will.
+    fn look_around(&mut self) {
+        let wanted = self.state.sheet == Some(Sheet::Cast) && self.state.now.cast.is_none();
+        if !wanted {
+            self.search = None;
+        } else if self.search.is_none() {
+            self.state.devices.clear();
+            let tell = self.found.clone();
+            match Search::start(move |devices| drop(tell.send(state::Message::Devices(devices)))) {
+                Ok(search) => self.search = Some(search),
+                Err(e) => {
+                    tracing::warn!("Geräte suchen: {e}");
+                    let _ = self.found.send(state::Message::NoDevices);
+                }
+            }
+        }
+    }
+
+    /// Sagt dem System, was läuft.
+    fn show(&self) {
+        let picture = match (&self.state.clip, &self.state.now.station) {
+            (Some(clip), _) => Some(self.cache.path(PICTURES).join(shows::hashed(&clip.show.image))).filter(|path| path.exists()),
+            (None, Some(station)) if !station.logo.is_empty() => {
+                let path = self.cache.path(PICTURES).join(format!("{}.png", station.logo));
+                let ready = path.exists() || logos::png(&station.logo).is_some_and(|data| store::write(&path, &data).is_ok());
+                ready.then_some(path)
+            }
+            _ => None,
+        };
+        self.face.send_replace(self.state.face(picture));
+    }
+
+    /// Holt das Fenster nach vorn oder macht ein neues auf.
+    fn raise(&mut self, token: Option<String>) -> Task<Message> {
+        if !std::mem::take(&mut self.hidden) {
+            return cosmic::task::message(cosmic::Action::Cosmic(cosmic::app::Action::Activate(token.unwrap_or_default())));
+        }
+        let mut settings = window::Settings { size: self.size, min_size: Some(LEAST), decorations: false, transparent: true, exit_on_close_request: false, ..Default::default() };
+        platform::mark(&mut settings);
+        let (id, open) = window::open(settings);
+        self.core.set_main_window_id(Some(id));
+        Task::batch([open.discard(), self.set_window_title("SwissEcho".into(), id)])
+    }
+
+    /// Spielt noch etwas oder ist ein Wecker gestellt, schliesst nur das Fenster.
+    fn shut(&mut self) -> Task<Message> {
+        self.save();
+        match self.core.main_window_id() {
+            Some(id) if self.state.stays() => {
+                self.hidden = true;
+                self.core.set_main_window_id(None);
+                self.state.update(state::Message::Close);
+                self.look_around();
+                window::close(id)
+            }
+            _ => cosmic::iced::exit(),
+        }
     }
 
     /// Schreibt, was sich geändert hat; am Lautstärkeregler wäre das sonst bei jedem Bildpunkt.
@@ -344,11 +428,19 @@ impl Application for Window {
         if damaged {
             state.notice = Some((state.texts.damaged.into(), 30_000));
         }
-        let mut window = Window { core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader };
+        let (face, faces) = watch::channel(state.face(None));
+        let (press, pressed) = mpsc::unbounded_channel();
+        platform::present(faces, press);
+        let (devices, around) = mpsc::unbounded_channel();
+        let mut window = Window {
+            core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, face, hidden: false, size: SIZE,
+        };
         let mut tasks: Vec<Task<Message>> = vec![
             cosmic::task::stream(changes(states)).map(|now| Message::State(state::Message::Now(Box::new(now))).into()),
             cosmic::task::stream(beats(started)).map(|clock| Message::State(state::Message::Tick(clock)).into()),
-            cosmic::task::stream(loaded(reports)).map(|report| Message::State(state::Message::Pod(Pod::Report(report))).into()),
+            cosmic::task::stream(received(pressed)).map(|press| Message::State(state::Message::Press(press)).into()),
+            cosmic::task::stream(received(around)).map(|message| Message::State(message).into()),
+            cosmic::task::stream(received(reports)).map(|report| Message::State(state::Message::Pod(Pod::Report(report))).into()),
         ];
         tasks.extend(window.state.begin().into_iter().map(|action| window.act(action)).collect::<Vec<_>>());
         if let Some(id) = window.core.main_window_id() {
@@ -363,7 +455,11 @@ impl Application for Window {
             keyboard::Event::KeyPressed { key, modifiers, .. } => Some(Message::Key(key, modifiers)),
             _ => None,
         });
-        Subscription::batch([platform::themes().map(Message::Theme), keys])
+        let shut = cosmic::iced::event::listen_with(|event, _, id| match event {
+            cosmic::iced::Event::Window(window::Event::CloseRequested) => Some(Message::Shut(id)),
+            _ => None,
+        });
+        Subscription::batch([platform::themes().map(Message::Theme), keys, shut])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -373,6 +469,10 @@ impl Application for Window {
                 let task = self.tell(message);
                 if beat {
                     self.save();
+                    // Ohne Fenster und ohne Aufgabe hat die App nichts mehr zu tun.
+                    if self.hidden && !self.state.stays() {
+                        return cosmic::iced::exit();
+                    }
                 }
                 task
             }
@@ -381,10 +481,9 @@ impl Application for Window {
                 Some(message) if self.state.settings().onboarded && self.state.sheet.is_none() => self.tell(message),
                 _ => Task::none(),
             },
-            Message::Leave => {
-                self.save();
-                Task::none()
-            }
+            Message::Shut(id) if self.core.main_window_is(id) => self.shut(),
+            Message::Shut(_) => Task::none(),
+            Message::Leave => self.shut(),
         }
     }
 
@@ -407,6 +506,21 @@ impl Application for Window {
 
     fn on_app_exit(&mut self) -> Option<Message> {
         Some(Message::Leave)
+    }
+
+    fn on_window_resize(&mut self, _: window::Id, width: f32, height: f32) {
+        self.size = Size::new(width, height);
+    }
+
+    /// Ein zweiter Start der App unter Linux.
+    #[cfg(target_os = "linux")]
+    fn dbus_activation(&mut self, message: cosmic::dbus_activation::Message) -> Task<Message> {
+        self.raise(message.activation_token)
+    }
+
+    /// Weitere Fenster gibt es nicht; libcosmic fragt danach, während sich eines schliesst.
+    fn view_window(&self, _: window::Id) -> Element<'_, Message> {
+        cosmic::widget::space::horizontal().into()
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -454,8 +568,7 @@ fn changes(source: watch::Receiver<Snapshot>) -> impl Stream<Item = Snapshot> + 
     })
 }
 
-/// Meldungen vom Laden.
-fn loaded(source: mpsc::UnboundedReceiver<Report>) -> impl Stream<Item = Report> + Send + 'static {
+fn received<T: Send + 'static>(source: mpsc::UnboundedReceiver<T>) -> impl Stream<Item = T> + Send + 'static {
     stream::unfold(source, |mut source| async move { Some((source.recv().await?, source)) })
 }
 

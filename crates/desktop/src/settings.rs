@@ -9,7 +9,7 @@ use swissecho_core::taste::Kind;
 use crate::shows::Pod;
 use crate::state::{Change, Doom, Message, REGIONS, Sheet, State, Tab};
 use crate::texts::{LANGUAGES, fill};
-use crate::view::{Element, glyph, icons, page, sign};
+use crate::view::{Element, glyph, icons, page, sign, wide};
 
 /// Breiter liest sich eine Zeile mit dem Schalter am Ende schlecht.
 const WIDTH: f32 = 720.0;
@@ -48,8 +48,9 @@ impl State {
         let space = theme::spacing();
         let back = button::icon(sign(icons::ARROW_BACK)).name(t.back).on_press(Message::Go(Tab::Home));
         let head = row::with_capacity(2).push(back).push(text::title2(t.settings)).spacing(space.space_xxs).align_y(Alignment::Center);
-        column::with_capacity(7)
+        column::with_capacity(8)
             .push(head)
+            .push(self.alarm_card())
             .push(self.playback())
             .push(self.look())
             .push(self.personal())
@@ -69,6 +70,56 @@ impl State {
             .padding(space.space_s)
             .center_x(Length::Fill)
             .apply(page)
+    }
+
+    pub fn alarm_time(&self) -> String {
+        let minutes = self.settings().alarm_minutes;
+        format!("{:02}:{:02}", minutes / 60, minutes % 60)
+    }
+
+    /// Der Wecker steht wie auf dem Handy zuoberst.
+    fn alarm_card(&self) -> Element<'_> {
+        let t = self.texts;
+        let s = self.settings();
+        let space = theme::spacing();
+        let (hour, minute) = (s.alarm_minutes / 60, s.alarm_minutes % 60);
+        let two = |count: u16| (0..count).map(|n| format!("{n:02}")).collect::<Vec<_>>();
+        let hours = widget::dropdown(two(24), Some(usize::from(hour)), move |at| Message::Set(Change::AlarmTime(at as u16 * 60 + minute)));
+        let minutes = widget::dropdown(two(60), Some(usize::from(minute)), move |at| Message::Set(Change::AlarmTime(hour * 60 + at as u16)));
+        let time = row::with_capacity(3).push(hours).push(text::heading(":")).push(minutes).spacing(space.space_xxs).align_y(Alignment::Center);
+        let days = t.weekdays.iter().zip(0_u8..).map(|(name, day)| {
+            let short: String = name.chars().take(2).collect();
+            let on = s.alarm_days & (1 << day) != 0;
+            wide(short, 32.0, on).name(*name).on_press(Message::Set(Change::AlarmDay(day))).into()
+        });
+        let days = column::with_capacity(2)
+            .push(row::with_children(days.collect::<Vec<_>>()).spacing(space.space_xxxs).apply(container).max_width(420))
+            .push_maybe((s.alarm_days == 0).then(|| text::caption(t.alarm_once)))
+            .spacing(space.space_xxs);
+        let station = self.alarm_station();
+        let current = self.now.station.as_ref().filter(|now| station.is_none_or(|s| s.id != now.id) && self.station(&now.id).is_some());
+        let take = current.map(|now| button::standard(t.alarm_use_current).on_press(Message::Set(Change::AlarmStation(now.id.clone()))));
+        let name = station.map_or("–", |s| s.name.as_str());
+        let source = column::with_capacity(4)
+            .push(text::body(fill(t.alarm_station, &[name])))
+            .push(text::caption(t.alarm_note))
+            .push(text::caption(t.alarm_hint))
+            .push_maybe(take)
+            .spacing(space.space_xxs)
+            .width(Length::Fill);
+        let snoozing = (s.alarm_snooze > 0).then(|| {
+            let left = (s.alarm_snooze - self.clock.now).max(0) / 1000 + i64::from(self.clock.seconds);
+            let until = format!("{:02}:{:02}", left / 3600 % 24, left / 60 % 60);
+            button::suggested(fill(t.alarm_snoozing, &[&until])).trailing_icon(sign(icons::CLEAR)).on_press(Message::Set(Change::Awake))
+        });
+        section()
+            .title(t.alarm)
+            .add(toggle(icons::ALARM, t.alarm, s.alarm, Change::Alarm))
+            .add_maybe(snoozing)
+            .add(item::builder(t.alarm_time).control(time))
+            .add(days)
+            .add(source)
+            .into()
     }
 
     fn playback(&self) -> Element<'_> {

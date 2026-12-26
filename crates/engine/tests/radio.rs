@@ -315,7 +315,7 @@ fn the_sleep_timer_shows_its_minutes_and_ends_with_the_station() {
 }
 
 fn clip(url: String, from: f64) -> Command {
-    Command::Episode(Box::new(Clip { url, file: None, from }))
+    Command::Episode(Box::new(Clip { url, from, ..Default::default() }))
 }
 
 #[test]
@@ -427,4 +427,42 @@ fn a_download_continues_after_a_broken_line_and_a_restart() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(1, std::fs::read_dir(&folder).unwrap().count());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_alarm_rings_without_a_station() {
+    let s = setup(0, false);
+    s.engine.send(Command::Volume(0.0));
+    s.engine.send(Command::Wake(None));
+    s.wait("läutet", |s| s.alarm && s.phase == Phase::Playing);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(s.heard.load(Ordering::Relaxed) > 1000);
+    // Anhalten schaltet ihn aus, statt ihn nur zu unterbrechen.
+    s.engine.send(Command::Pause);
+    s.wait("aus", |s| !s.alarm && s.phase == Phase::Idle);
+}
+
+#[test]
+fn the_alarm_plays_its_station_until_another_is_chosen() {
+    let radio = radio();
+    let s = setup(0, false);
+    s.engine.send(Command::Sleep(15));
+    s.engine.send(Command::Wake(Some(station("a", format!("{}/gut", radio.base)))));
+    s.wait("weckt", |s| s.alarm && s.phase == Phase::Playing && s.sleep == 0);
+    s.engine.send(Command::Play(station("b", format!("{}/gut", radio.base))));
+    s.wait("anderer Sender", |s| !s.alarm && s.phase == Phase::Playing);
+}
+
+#[test]
+#[ignore = "wartet zwanzig Sekunden auf einen stummen Sender"]
+fn a_silent_station_gives_way_to_the_bell() {
+    let radio = radio();
+    let s = setup(0, false);
+    s.engine.send(Command::Wake(Some(station("a", format!("{}/weg", radio.base)))));
+    let end = Instant::now() + Duration::from_secs(25);
+    let mut last = Snapshot::default();
+    while last.phase != Phase::Playing && Instant::now() < end {
+        last = s.states.recv_timeout(Duration::from_secs(25)).unwrap();
+    }
+    assert!(last.alarm && last.phase == Phase::Playing && last.station.is_some());
 }

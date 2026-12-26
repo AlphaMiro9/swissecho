@@ -19,6 +19,10 @@ pub struct Clip {
     pub file: Option<PathBuf>,
     /// Ab dieser Sekunde.
     pub from: f64,
+    /// Was ein Chromecast dazu anzeigt.
+    pub title: String,
+    pub show: String,
+    pub image: String,
 }
 
 /// Wie eine Folge ausging.

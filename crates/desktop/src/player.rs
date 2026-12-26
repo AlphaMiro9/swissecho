@@ -46,7 +46,7 @@ impl State {
             .push(self.transport())
             .push(self.extras())
             .push(self.dial_row(size.width.min(560.0) - 32.0))
-            .push(self.volume())
+            .push(self.volume(true))
             .spacing(space.space_xs)
             .align_x(Alignment::Center);
         self.framed(content.into(), closable)
@@ -89,7 +89,7 @@ impl State {
             .push(self.transport())
             .push(buttons)
             .push(self.others(clip))
-            .push(self.volume())
+            .push(self.volume(true))
             .spacing(space.space_xs)
             .align_x(Alignment::Center)
             .into()
@@ -212,7 +212,8 @@ impl State {
             Some(seconds) => button::destructive(clock(seconds)).leading_icon(sign(icons::STOP)).tooltip(t.record_stop),
             None => button::standard(t.record).leading_icon(sign(icons::RECORD)),
         };
-        let can = recording.is_some() || self.now.phase == swissecho_engine::Phase::Playing;
+        // Aufnehmen lässt sich nur, was dieser Computer selbst abspielt.
+        let can = recording.is_some() || (self.now.phase == swissecho_engine::Phase::Playing && self.now.cast.is_none());
         row::with_capacity(3)
             .push(record.on_press_maybe(can.then_some(Message::Send(Command::Record(recording.is_none())))))
             .push(self.sleep_button())

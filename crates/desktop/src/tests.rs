@@ -9,8 +9,10 @@ use swissecho_core::programme::Airing;
 use swissecho_core::taste::{Kind as Taste, Moment, Profile};
 use swissecho_core::{Library, Region, Station};
 use swissecho_engine::loader::Report;
-use swissecho_engine::{Clip, Command, Over, Phase, Snapshot};
+use swissecho_engine::cast::Device;
+use swissecho_engine::{Clip, Command, Over, Phase, Remote, Snapshot};
 
+use crate::presence::Press;
 use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Action, Change, Clock, Doom, Field, Kind, Message, Popular, Row, Sheet, State, Tab, shipped};
 use crate::view::Element;
@@ -32,7 +34,7 @@ fn see(state: &State, size: Size) -> Ui<'_> {
 }
 
 fn clock() -> Clock {
-    Clock { now: NOW, steady: 0, hour: 9, moment: Moment::new(20_000, 9, false), metered: false, calm: false }
+    Clock { now: NOW, steady: 0, hour: 9, seconds: 9 * 3600, weekday: 5, moment: Moment::new(20_000, 9, false), metered: false, calm: false }
 }
 
 fn state(language: &str) -> State {
@@ -552,6 +554,134 @@ fn show(state: &mut State, title: &str, station: usize) {
 }
 
 /// Bilder zum Anschauen: cargo test -p swissecho -- --ignored bilder
+/// Samstag, 9 Uhr und so viele Sekunden.
+fn at(seconds: i64) -> Clock {
+    Clock { now: NOW + seconds * 1000, steady: seconds as u64 * 1000, seconds: (9 * 3600 + seconds) as u32, ..clock() }
+}
+
+fn woken(actions: &[Action]) -> Option<Option<&str>> {
+    actions.iter().find_map(|a| match a {
+        Action::Engine(Command::Wake(station)) => Some(station.as_deref().map(|s| s.id.as_str())),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_alarm_rings_on_time_and_snoozes() {
+    let mut state = state("de");
+    let id = state.catalog.stations[4].id.clone();
+    state.update(Message::Set(Change::AlarmStation(id.clone())));
+    state.update(Message::Set(Change::AlarmTime(9 * 60 + 1)));
+    assert!(!state.stays());
+    state.update(Message::Set(Change::Alarm(true)));
+    assert_eq!(Some(NOW + 60_000), state.alarm_due);
+    // Mit gestelltem Wecker darf das Fenster zu, und der Computer schläft nicht ein.
+    assert!(state.stays() && state.face(None).awake);
+    assert_eq!(None, woken(&state.update(Message::Tick(at(58)))));
+    let rung = state.update(Message::Tick(at(60)));
+    assert_eq!(Some(Some(id.as_str())), woken(&rung));
+    assert!(rung.iter().any(|a| matches!(a, Action::Raise(_))));
+    // Er läutet einmal und erst am nächsten Tag wieder.
+    assert_eq!(None, woken(&state.update(Message::Tick(at(62)))));
+    assert_eq!(Some(NOW + 60_000 + 24 * HOUR), state.alarm_due);
+
+    state.update(Message::Now(Box::new(Snapshot { phase: Phase::Playing, alarm: true, ..Default::default() })));
+    let done = { let label = state.texts.snooze; click(&mut state, PHONE, label) };
+    assert!(matches!(done[..], [Action::Engine(Command::Stop)]));
+    state.update(Message::Now(Box::default()));
+    assert_eq!(None, woken(&state.update(Message::Tick(at(660)))));
+    assert!(woken(&state.update(Message::Tick(at(662)))).is_some());
+    assert_eq!(0, state.settings().alarm_snooze);
+}
+
+#[test]
+fn an_alarm_without_days_rings_once() {
+    let mut state = state("de");
+    for change in [Change::Alarm(true), Change::AlarmTime(9 * 60 + 1)].into_iter().chain((0..7).map(Change::AlarmDay)) {
+        state.update(Message::Set(change));
+    }
+    assert!(woken(&state.update(Message::Tick(at(61)))).is_some());
+    assert_eq!((false, None), (state.settings().alarm, state.alarm_due));
+}
+
+#[test]
+fn a_missed_alarm_rings_late_but_not_hours_later() {
+    for (slept, rings) in [(600, true), (3600, false)] {
+        let mut state = state("de");
+        state.update(Message::Set(Change::AlarmTime(9 * 60 + 1)));
+        state.update(Message::Set(Change::Alarm(true)));
+        assert_eq!(rings, woken(&state.update(Message::Tick(at(60 + slept)))).is_some(), "{slept}");
+        assert_eq!(Some(NOW + 60_000 + 24 * HOUR), state.alarm_due);
+    }
+}
+
+#[test]
+fn the_alarm_costs_no_data() {
+    let mut state = state("de");
+    for change in [Change::UnmeteredOnly(true), Change::AlarmTime(9 * 60 + 1), Change::Alarm(true)] {
+        state.update(Message::Set(change));
+    }
+    // Der eingebaute Ton kommt trotzdem.
+    assert_eq!(Some(None), woken(&state.update(Message::Tick(Clock { metered: true, ..at(61) }))));
+}
+
+fn away(level: f32, fixed: bool) -> Option<Remote> {
+    Some(Remote { name: "Stube".into(), level, fixed })
+}
+
+#[test]
+fn a_chromecast_is_found_chosen_and_left() {
+    let mut state = state("de");
+    playing(&mut state, 0, "");
+    let own = state.settings().volume;
+    state.open = true;
+    state.update(Message::Open(Sheet::Cast));
+    assert!(see(&state, DESK).find(state.texts.cast_searching).is_ok());
+    let device = Device { name: "Stube".into(), address: ([192, 168, 1, 5], 8009).into() };
+    state.update(Message::Devices(vec![device.clone()]));
+    let done = click(&mut state, DESK, "Stube");
+    assert!(matches!(&done[..], [Action::Engine(Command::Cast(Some(chosen)))] if *chosen == device));
+
+    state.now.cast = away(0.4, false);
+    assert_eq!(0.4, state.face(None).volume);
+    // Der Regler stellt das Gerät, nicht den Computer.
+    assert!(matches!(state.update(Message::Volume(0.6))[..], [Action::Engine(Command::Level(_))]));
+    assert_eq!((0.6, own), (state.level(), state.settings().volume));
+    click(&mut state, PHONE, "Stube");
+    let done = { let label = state.texts.cast_home; click(&mut state, PHONE, label) };
+    assert!(matches!(done[..], [Action::Engine(Command::Cast(None))]));
+    state.update(Message::Now(Box::new(Snapshot { left: Some("Stube".into()), ..Default::default() })));
+    assert_eq!("Stube ist getrennt", state.notice.as_ref().unwrap().0);
+}
+
+#[test]
+fn media_keys_do_what_they_say() {
+    let mut state = state("de");
+    playing(&mut state, 0, "Büne Huber - Bälpmoos");
+    let now = state.face(None).now.unwrap();
+    assert_eq!(("Büne Huber - Bälpmoos", state.catalog.stations[0].name.as_str(), true), (now.title.as_str(), now.detail.as_str(), now.dial));
+    // «Abspielen» hält nichts an, was schon läuft.
+    assert!(state.update(Message::Press(Press::Play)).is_empty());
+    assert!(matches!(state.update(Message::Press(Press::Pause))[..], [Action::Engine(Command::Pause)]));
+    state.now.phase = Phase::Paused;
+    assert!(state.stays() && !state.face(None).awake);
+    assert!(matches!(state.update(Message::Press(Press::Play))[..], [Action::Engine(Command::Resume)]));
+    assert!(matches!(state.update(Message::Press(Press::Dial(1)))[..], [Action::Settle(_)]));
+    state.update(Message::Now(Box::default()));
+    assert!(state.face(None).now.is_none() && !state.stays());
+}
+
+#[test]
+fn an_episode_tells_the_system_its_length() {
+    let mut state = on("de", Tab::Podcasts);
+    pod(&mut state, Pod::Play(item(0, 0)));
+    heard(&mut state, Phase::Playing, 300, None);
+    let now = state.face(None).now.unwrap();
+    assert_eq!((300, false), (now.position, now.dial));
+    assert!(now.length > 0 && now.detail == podcast(0).title);
+    assert!(matches!(state.update(Message::Press(Press::Seek(60.0)))[..], [Action::Engine(Command::Seek(_))]));
+}
+
 #[test]
 #[ignore = "nur zum Anschauen"]
 fn bilder() {
@@ -594,6 +724,24 @@ fn bilder() {
                 state.update(Message::Setup(Some(None)));
             }
             "player" => state.open = true,
+            "geraete" => {
+                sheet(&mut state, Sheet::Cast);
+                state.devices = ["Stube", "Küche mit einem ausgesprochen langen Namen am Kühlschrank", "Büro"].map(|name| Device { name: name.into(), address: ([192, 168, 1, 5], 8009).into() }).into();
+            }
+            "suche" => sheet(&mut state, Sheet::Cast),
+            "fern" => {
+                state.open = true;
+                state.now.cast = away(0.4, false);
+                state.now.available = 0;
+            }
+            "wecker" => {
+                state.update(Message::Set(Change::AlarmDay(6)));
+                state.update(Message::Set(Change::AlarmStation(ids[4].clone())));
+                state.update(Message::Set(Change::Alarm(true)));
+                state.library.settings.alarm_snooze = NOW + 600_000;
+                state.update(Message::Go(Tab::Settings));
+            }
+            "laeutet" => state.now.alarm = true,
             "aufnahme" => {
                 state.open = true;
                 state.now.recording = Some(83);
@@ -654,7 +802,7 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet"];
     let build = &build;
     std::thread::scope(|scope| {
         for mode in ["hell", "dunkel"] {

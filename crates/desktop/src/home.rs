@@ -45,8 +45,12 @@ impl State {
             12..=17 => t.good_day,
             _ => t.good_evening,
         };
-        row::with_capacity(3)
-            .push(single(text::title2(hello)).width(Length::Fill))
+        // Gestellt leuchtet der Wecker; die Zeit nennt auch die Sprachausgabe.
+        let on = self.settings().alarm;
+        let alarm = if on { format!("{} {}", t.alarm, self.alarm_time()) } else { t.alarm.to_owned() };
+        row::with_capacity(4)
+            .push(single(text::title3(hello)).width(Length::Fill))
+            .push(button::icon(sign(icons::ALARM)).selected(on).name(alarm.clone()).tooltip(alarm).on_press(Message::Go(Tab::Settings)))
             .push(button::icon(sign(icons::SHUFFLE)).name(t.surprise).tooltip(t.surprise).on_press(Message::Surprise))
             .push(button::icon(sign(icons::SETTINGS)).name(t.settings).tooltip(t.settings).on_press(Message::Go(Tab::Settings)))
             .spacing(space.space_xxs)

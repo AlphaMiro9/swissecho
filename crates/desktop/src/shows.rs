@@ -340,7 +340,7 @@ impl State {
         }
         let mut out = self.ask_episodes(item.show.clone(), false);
         let file = self.local(&item.episode.url);
-        self.now = Snapshot { recorded: self.now.recorded.clone(), sleep: self.now.sleep, ..Default::default() };
+        self.now = Snapshot { recorded: self.now.recorded.clone(), sleep: self.now.sleep, cast: self.now.cast.clone(), ..Default::default() };
         self.clip = Some(item.clone());
         self.seek = None;
         self.blocked = file.is_none() && !self.free();
@@ -360,7 +360,7 @@ impl State {
         self.now.position = (from / 1000) as u32;
         self.now.duration = (item.episode.duration / 1000) as u32;
         self.now.clip = Some(item.episode.url.clone());
-        out.push(Action::Engine(Command::Episode(Box::new(Clip { url: item.episode.url, file, from: from as f64 / 1000.0 }))));
+        out.push(Action::Engine(Command::Episode(Box::new(Clip { url: item.episode.url, file, from: from as f64 / 1000.0, title: item.episode.title, show: item.show.title, image: item.show.image }))));
         out
     }
 

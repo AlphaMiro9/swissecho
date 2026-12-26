@@ -1,4 +1,5 @@
 //! Was dem Nutzer gehört: Favoriten, eigene Sender, Titel und Einstellungen, dazu die Sicherung im Format der Android-App.
+use crate::alarm::EVERY_DAY;
 use crate::favorites::{tidy, Group};
 use crate::playback::BANDS;
 use crate::{Region, Station};
@@ -66,6 +67,15 @@ pub struct Settings {
     pub volume: f32,
     /// Tempo der Podcasts in Prozent.
     pub speed: u16,
+    pub alarm: bool,
+    /// Weckzeit in Minuten nach Mitternacht.
+    pub alarm_minutes: u16,
+    /// Wochentage als Bits, Montag zuerst; ohne läutet er einmal.
+    pub alarm_days: u8,
+    /// Leer, solange keiner gewählt ist.
+    pub alarm_station: String,
+    /// Bis dann wird geschlummert, in Millisekunden seit 1970; sonst 0.
+    pub alarm_snooze: i64,
 }
 
 impl Default for Settings {
@@ -86,6 +96,11 @@ impl Default for Settings {
             tiles: true,
             volume: 1.0,
             speed: 100,
+            alarm: false,
+            alarm_minutes: 7 * 60,
+            alarm_days: EVERY_DAY,
+            alarm_station: String::new(),
+            alarm_snooze: 0,
         }
     }
 }

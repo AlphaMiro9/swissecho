@@ -1,5 +1,8 @@
 //! Das Programm ohne Fenster. Aufträge gehen als [`Command`] hinein, der ganze Zustand kommt als [`Snapshot`] heraus.
 //! Knöpfe, Medientasten und Wecker benutzen denselben Weg.
+mod alarm;
+mod away;
+pub mod cast;
 mod episode;
 mod hls;
 pub mod loader;
@@ -15,5 +18,5 @@ mod voice;
 pub mod web;
 
 pub use episode::{Clip, Over};
-pub use player::{Command, Engine, Phase, Places, Prefer, Recorded, Snapshot, Speaker};
+pub use player::{Command, Engine, Phase, Places, Prefer, Recorded, Remote, Snapshot, Speaker};
 pub use pulse::{Frame, Pulse};

@@ -84,6 +84,7 @@ impl State {
                 let choice = |percent| chip(format!("{percent} %"), self.settings().speed == percent, Message::Pod(Pod::Speed(percent)));
                 (t.speed, chips(SPEEDS.map(choice).into()))
             }
+            Sheet::Cast => self.devices(),
             Sheet::Show(show) => (&show.title, self.show_menu(show)),
             Sheet::Episode(item) => (&item.episode.title, self.episode_menu(item)),
             Sheet::Notes(item) => (&item.episode.title, self.notes(item)),
@@ -107,6 +108,19 @@ impl State {
         }
         .secondary_action(button::standard(t.cancel).on_press(Message::Close))
         .into()
+    }
+
+    fn devices(&self) -> (&str, Element<'_>) {
+        let t = self.texts;
+        if let Some(cast) = &self.now.cast {
+            return (&cast.name, entry(icons::CAST, t.cast_home, Message::Cast(None)));
+        }
+        let content = if self.devices.is_empty() {
+            column::with_capacity(2).push(text::body(t.cast_searching)).push(text::caption(t.cast_hint)).spacing(theme::spacing().space_xxs).into()
+        } else {
+            entries(self.devices.iter().map(|device| entry(icons::CAST, device.name.as_str(), Message::Cast(Some(device.clone())))).collect())
+        };
+        (t.cast, content)
     }
 
     fn station_menu<'a>(&'a self, id: &'a str, row: Row) -> Element<'a> {

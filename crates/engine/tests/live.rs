@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use swissecho_core::{Catalog, Station};
 use swissecho_core::podcasts::Topic;
 use swissecho_engine::podcasts::Podcasts;
-use swissecho_engine::{Clip, Command, Engine, Phase, Places, Speaker};
+use swissecho_engine::cast::Search;
+use swissecho_engine::{Clip, Command, Engine, Phase, Places, Snapshot, Speaker};
 
 const CATALOG: &str = include_str!("../../../android/app/src/main/assets/catalog.json");
 
@@ -156,7 +157,7 @@ fn popular_episodes_play_and_jump() {
                         }
                     }
                 };
-                engine.send(Command::Episode(Box::new(Clip { url: url.clone(), file: None, from: 60.0 })));
+                engine.send(Command::Episode(Box::new(Clip { url: url.clone(), from: 60.0, ..Default::default() })));
                 let first = wait(59);
                 let far = first.map_or(0, |(_, length)| length * 3 / 4);
                 engine.send(Command::Seek(far as f32));
@@ -170,4 +171,74 @@ fn popular_episodes_play_and_jump() {
     });
     let failed = failed.into_inner().unwrap();
     assert!(failed.len() <= 2, "{failed:#?}");
+}
+
+/// Ein echtes Gerät im Heimnetz: Radio und Folge übernehmen, regeln und wieder am Computer weiterspielen.
+/// GERAET=«Name» cargo test -p swissecho-engine --test live real_receiver -- --ignored --nocapture
+#[test]
+#[ignore = "braucht einen Chromecast"]
+fn a_real_receiver_takes_over_and_gives_back() {
+    let name = std::env::var("GERAET").expect("GERAET nennt den Chromecast");
+    let (send, found) = channel();
+    let search = Search::start(move |devices| drop(send.send(devices))).unwrap();
+    let start = Instant::now();
+    let device = loop {
+        let devices = found.recv_timeout(Duration::from_secs(10).saturating_sub(start.elapsed())).expect("nicht gefunden");
+        if let Some(device) = devices.into_iter().find(|d| d.name == name) {
+            break device;
+        }
+    };
+    drop(search);
+    println!("gefunden nach {} ms: {device:?}", start.elapsed().as_millis());
+
+    let (send, states) = channel();
+    let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+    let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
+    let wait = |what: &str, test: &dyn Fn(&Snapshot) -> bool| {
+        let start = Instant::now();
+        let mut last = None;
+        while let Ok(state) = states.recv_timeout(Duration::from_secs(20).saturating_sub(start.elapsed())) {
+            if test(&state) {
+                println!("{what}: {} ms", start.elapsed().as_millis());
+                return state;
+            }
+            last = Some(state);
+        }
+        panic!("{what}: {last:?}");
+    };
+    let plays = |state: &Snapshot| state.phase == Phase::Playing;
+    let station = serde_json::from_str::<Catalog>(CATALOG).unwrap().stations.into_iter().max_by_key(|s| s.listeners).unwrap();
+    engine.send(Command::Play(Box::new(station)));
+    wait("Radio am Computer", &plays);
+    engine.send(Command::Cast(Some(device.clone())));
+    wait("Radio auf dem Gerät", &|s| plays(s) && s.cast.is_some());
+    engine.send(Command::Level(0.3));
+    wait("Lautstärke", &|s| s.cast.as_ref().is_some_and(|c| c.fixed || (c.level - 0.3).abs() < 0.02));
+    engine.send(Command::Pause);
+    wait("Pause", &|s| s.phase == Phase::Paused);
+    engine.send(Command::Resume);
+    wait("Weiter", &plays);
+    engine.send(Command::Cast(None));
+    wait("Radio zurück", &|s| plays(s) && s.cast.is_none());
+
+    let web = Podcasts::new(places().cache);
+    let show = web.topic(Topic::Top, 0).unwrap().remove(0);
+    let url = web.episodes(&show).unwrap().1.remove(0).url;
+    engine.send(Command::Episode(Box::new(Clip { url, from: 60.0, title: "Probe".into(), show: show.title, image: show.image, ..Default::default() })));
+    wait("Folge am Computer", &|s| plays(s) && s.position >= 60);
+    engine.send(Command::Cast(Some(device)));
+    let there = wait("Folge auf dem Gerät", &|s| plays(s) && s.cast.is_some() && s.position >= 62);
+    engine.send(Command::Seek(300.0));
+    // Länger als ein Herzschlag: Die Stelle darf dabei nicht zurückspringen.
+    wait("Sprung", &|s| plays(s) && (301..310).contains(&s.position));
+    let last = std::cell::Cell::new(0);
+    wait("Läuft weiter", &|s| {
+        assert!(s.position >= last.get(), "von {} zurück auf {}", last.get(), s.position);
+        last.set(s.position);
+        s.position >= 312
+    });
+    engine.send(Command::Cast(None));
+    let back = wait("Folge zurück", &|s| plays(s) && s.cast.is_none());
+    println!("übergeben bei {} s, zurück bei {} s", there.position, back.position);
+    assert!((311..320).contains(&back.position));
 }

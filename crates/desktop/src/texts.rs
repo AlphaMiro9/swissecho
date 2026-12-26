@@ -20,6 +20,12 @@ pub struct Texts {
     pub now_and_next: &'static str,
     pub today: &'static str,
     pub yesterday: &'static str,
+    pub open_window: &'static str,
+    pub quit: &'static str,
+    pub cast_home: &'static str,
+    pub alarm_note: &'static str,
+    /// Montag zuerst.
+    pub weekdays: [&'static str; 7],
     /// In der Reihenfolge von [`GENRES`].
     genres: [&'static str; 11],
 }
@@ -75,6 +81,11 @@ static DE: Texts = Texts {
     now_and_next: "Sendung",
     today: "Heute",
     yesterday: "Gestern",
+    open_window: "SwissEcho öffnen",
+    quit: "Beenden",
+    cast_home: "Zurück auf den Computer",
+    alarm_note: "Der Computer muss eingeschaltet und SwissEcho offen sein. Das Fenster darfst du schliessen.",
+    weekdays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Kultur", "Retro", "Hip-Hop & Soul", "Latin & World", "Volksmusik & Schlager", "Jazz & Blues", "Klassik", "Glaube",
     ],
@@ -97,6 +108,11 @@ static FR: Texts = Texts {
     now_and_next: "Émission",
     today: "Aujourd’hui",
     yesterday: "Hier",
+    open_window: "Ouvrir SwissEcho",
+    quit: "Quitter",
+    cast_home: "Revenir à l’ordinateur",
+    alarm_note: "L’ordinateur doit rester allumé et SwissEcho ouvert. Tu peux fermer la fenêtre.",
+    weekdays: ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"],
     genres: [
         "Pop & Hits", "Électro", "Rock", "Info & Culture", "Rétro", "Hip-Hop & Soul", "Latino & Monde", "Folklore & Schlager", "Jazz & Blues", "Classique", "Foi",
     ],
@@ -119,6 +135,11 @@ static IT: Texts = Texts {
     now_and_next: "Programma",
     today: "Oggi",
     yesterday: "Ieri",
+    open_window: "Apri SwissEcho",
+    quit: "Esci",
+    cast_home: "Torna al computer",
+    alarm_note: "Il computer deve restare acceso e SwissEcho aperto. Puoi chiudere la finestra.",
+    weekdays: ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"],
     genres: [
         "Pop & Hit", "Elettronica", "Rock", "Notizie & Cultura", "Retrò", "Hip-Hop & Soul", "Latina & Mondo", "Folclore & Schlager", "Jazz & Blues", "Classica", "Fede",
     ],
@@ -141,6 +162,11 @@ static RM: Texts = Texts {
     now_and_next: "Emissiun",
     today: "Oz",
     yesterday: "Ier",
+    open_window: "Avrir SwissEcho",
+    quit: "Terminar",
+    cast_home: "Enavos al computer",
+    alarm_note: "Il computer sto restar envidà e SwissEcho avert. La fanestra pos ti serrar.",
+    weekdays: ["Glindesdi", "Mardi", "Mesemna", "Gievgia", "Venderdi", "Sonda", "Dumengia"],
     genres: [
         "Pop & Hits", "Electronica", "Rock", "Novitads & Cultura", "Retro", "Hip-Hop & Soul", "Latin & Mund", "Musica populara & Schlager", "Jazz & Blues", "Classica", "Cardientscha",
     ],
@@ -163,6 +189,11 @@ static EN: Texts = Texts {
     now_and_next: "Programme",
     today: "Today",
     yesterday: "Yesterday",
+    open_window: "Open SwissEcho",
+    quit: "Quit",
+    cast_home: "Back to the computer",
+    alarm_note: "The computer must stay on with SwissEcho running. You can close the window.",
+    weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Culture", "Retro", "Hip-Hop & Soul", "Latin & World", "Folk & Schlager", "Jazz & Blues", "Classical", "Faith",
     ],
@@ -198,7 +229,7 @@ mod tests {
     fn placeholders_match_in_every_language() {
         for (code, _) in LANGUAGES {
             let t = choose(code);
-            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1)] {
+            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1), (t.cast_on, 1), (t.cast_ended, 1), (t.alarm_station, 1), (t.alarm_snoozing, 1)] {
                 let filled = fill(text, &["7", "8"][..count]);
                 assert!(!filled.contains('%') && filled.contains('7'), "{code}: {text}");
             }

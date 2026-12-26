@@ -12,6 +12,7 @@ mod map;
 mod platform;
 mod player;
 mod podcasts;
+mod presence;
 mod ring;
 mod settings;
 mod setup;

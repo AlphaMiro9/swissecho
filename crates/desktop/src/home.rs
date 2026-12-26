@@ -16,10 +16,14 @@ impl State {
         let aired = self.on_air();
         let mut list = column::with_capacity(16)
             .push(self.greeting())
+            .push_maybe(self.podcasts_first().then(|| self.news()))
             .push(heading(t.for_you))
             .push(self.cards(self.all_of(&self.suggested), Row::Suggested, false))
             .push(heading(t.popular))
             .push(self.cards(self.popular(), Row::Other, true));
+        if !self.podcasts_first() {
+            list = list.push(self.news());
+        }
         if !aired.is_empty() {
             list = list.push(heading(t.on_air)).push(self.airings(aired));
         }
@@ -66,6 +70,15 @@ impl State {
             list = list.push(container(card).class(theme::Container::Card));
         }
         strip(list)
+    }
+
+    /// Angefangene und neue Folgen.
+    fn news(&self) -> Element<'_> {
+        let items = self.fresh();
+        if items.is_empty() {
+            return column::with_capacity(0).into();
+        }
+        column::with_capacity(2).push(heading(self.texts.your_podcasts)).push(self.episode_cards(items)).into()
     }
 
     /// Einen Standort kennt der Computer nicht zuverlässig; der Kanton genügt.

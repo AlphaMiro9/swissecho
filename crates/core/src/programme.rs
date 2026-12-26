@@ -1,5 +1,6 @@
 //! Was gerade gesendet wird: Adressen und Antworten der SRG und von laut.fm. Geholt wird anderswo.
-use crate::feeds::parse_time;
+use crate::feeds::{parse_time, unique, Episode};
+use crate::library::Show;
 use crate::Station;
 use serde_json::Value;
 
@@ -67,9 +68,118 @@ pub fn song(json: &str) -> Result<Option<String>, serde_json::Error> {
     Ok((!parts.is_empty()).then(|| parts.join(" - ")))
 }
 
+/// Sendungen der SRG heissen «Haus:Kennung».
+fn split(id: &str) -> Option<(&str, &str)> {
+    id.split_once(':').filter(|(house, id)| ["srf", "rts", "rsi", "rtr", "swi"].contains(house) && plain(id))
+}
+
+/// Wo die Sendungen eines Senders zum Nachhören stehen; andere als die SRG nennen dafür Feeds.
+pub fn shows_address(station: &Station) -> Option<String> {
+    let (house, channel) = split(&station.channel)?;
+    Some(format!("{SRG}/{house}/showList/radio/alphabeticalByChannel/{channel}?pageSize=200"))
+}
+
+/// Ob es von diesem Sender etwas zum Nachhören gibt.
+pub fn has_shows(station: &Station) -> bool {
+    !station.feeds.is_empty() || shows_address(station).is_some()
+}
+
+/// Wo die Folgen einer Sendung der SRG stehen.
+pub fn episodes_address(show: &str, limit: usize) -> Option<String> {
+    let (house, id) = split(show)?;
+    Some(format!("{SRG}/{house}/episodeComposition/latestByShow/radio/{id}?pageSize={limit}"))
+}
+
+/// Wo die Tondatei einer Folge steht, wenn die Liste sie nicht nennt.
+pub fn sound_address(episode: &str) -> Option<String> {
+    let good = episode.starts_with("urn:") && episode.split(':').all(plain);
+    good.then(|| format!("{SRG}/mediaComposition/byUrn/{episode}.json"))
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value[key].as_str().unwrap_or_default().trim().to_owned()
+}
+
+fn or(first: String, second: impl FnOnce() -> String) -> String {
+    if first.is_empty() { second() } else { first }
+}
+
+/// Vorschaubild in passender Grösse; die Originale sind mehrere hundert Kilobyte gross.
+fn small(image: &str) -> String {
+    if image.is_empty() {
+        return String::new();
+    }
+    let encoded: String = image.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("https://il.srgssr.ch/images/?imageUrl={encoded}&format=jpg&width=480")
+}
+
+/// Die Sendungen aus der Antwort von [`shows_address`].
+pub fn shows(station: &Station, json: &str) -> Result<Vec<Show>, serde_json::Error> {
+    let json: Value = serde_json::from_str(json)?;
+    let house = station.channel.split(':').next().unwrap_or_default();
+    let list = json["showList"].as_array().into_iter().flatten().filter(|s| s["numberOfEpisodes"].as_i64().unwrap_or(1) > 0);
+    Ok(list
+        .map(|s| Show {
+            id: format!("{house}:{}", text(s, "id")),
+            title: text(s, "title"),
+            lead: or(text(s, "lead"), || text(s, "description")),
+            image: small(&or(text(s, "podcastImageUrl"), || text(s, "imageUrl"))),
+        })
+        .collect())
+}
+
+/// Die Folgen aus der Antwort von [`episodes_address`], die neuste zuerst.
+pub fn episodes(show: &Show, json: &str) -> Result<Vec<Episode>, serde_json::Error> {
+    let json: Value = serde_json::from_str(json)?;
+    let list = json["episodeList"].as_array().into_iter().flatten().filter_map(|e| {
+        let media = e["mediaList"].get(0)?;
+        let mut notes = vec![text(e, "lead"), text(e, "description")];
+        notes.dedup();
+        notes.retain(|n| !n.is_empty());
+        Some(Episode {
+            id: text(media, "urn"),
+            title: or(text(e, "title"), || text(media, "title")),
+            show: show.title.clone(),
+            time: parse_time(&text(media, "date")),
+            duration: media["duration"].as_i64().unwrap_or(0),
+            url: or(text(media, "podcastHdUrl"), || text(media, "podcastSdUrl")),
+            // Das Bild der Sendung ist quadratisch, die der Folgen sind Breitbilder.
+            image: or(show.image.clone(), || small(&text(e, "imageUrl"))),
+            notes: notes.join("\n\n"),
+        })
+    });
+    Ok(unique(list.collect()))
+}
+
+/// Die Tondatei aus der Antwort von [`sound_address`].
+pub fn sound(json: &str) -> Result<Option<String>, serde_json::Error> {
+    let json: Value = serde_json::from_str(json)?;
+    let sources: Vec<_> = json["chapterList"][0]["resourceList"].as_array().into_iter().flatten().collect();
+    let best = sources.iter().find(|s| s["protocol"] == "HTTPS").or(sources.first());
+    Ok(best.map(|s| text(s, "url")).filter(|url| url.starts_with("http")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shows_and_episodes_of_the_srg() {
+        let station = Station { channel: "srf:69e8ac16-4327".into(), ..Default::default() };
+        assert!(shows_address(&station).unwrap().contains("/srf/showList/radio/alphabeticalByChannel/69e8ac16-4327?"));
+        for wrong in ["srf:a/b", "https://a.ch/f", "itunes:12", "srf:"] {
+            assert_eq!(None, episodes_address(wrong, 8), "{wrong}");
+        }
+        let list = shows(&station, r#"{"showList":[{"id":"1","title":"Echo","description":"Abend","imageUrl":"https://a/b.jpg"},{"id":"2","title":"Leer","numberOfEpisodes":0}]}"#).unwrap();
+        assert_eq!(("srf:1", "Abend", "https://il.srgssr.ch/images/?imageUrl=https%3A%2F%2Fa%2Fb.jpg&format=jpg&width=480"), (&*list[0].id, &*list[0].lead, &*list[0].image));
+        assert_eq!(1, list.len());
+        let found = episodes(&list[0], r#"{"episodeList":[{"title":"Heute","lead":"L","description":"L","mediaList":[{"urn":"urn:srf:audio:1","date":"2026-12-26T18:00:00+01:00","duration":1800000}]},{"title":"ohne Ton"}]}"#).unwrap();
+        assert_eq!((1, "urn:srf:audio:1", "L", "Echo"), (found.len(), found[0].key(), &*found[0].notes, &*found[0].show));
+        assert!(sound_address(found[0].key()).unwrap().ends_with("/urn:srf:audio:1.json"));
+        assert_eq!(None, sound_address("urn:../x"));
+        let media = r#"{"chapterList":[{"resourceList":[{"protocol":"HTTP","url":"http://a"},{"protocol":"HTTPS","url":"https://a"}]}]}"#;
+        assert_eq!((Some("https://a".into()), None), (sound(media).unwrap(), sound("{}").unwrap()));
+    }
 
     #[test]
     fn only_known_houses_are_asked() {

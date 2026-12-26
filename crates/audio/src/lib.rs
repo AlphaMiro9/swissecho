@@ -5,15 +5,17 @@ mod icy;
 mod limit;
 mod output;
 mod resample;
+mod stretch;
 mod tone;
 mod ts;
 
-pub use decode::{Decoder, Fault};
+pub use decode::{Decoder, Fault, MediaSource};
 pub use frames::{Frames, Kind};
 pub use icy::Icy;
 pub use limit::Limiter;
 pub use output::{Output, OutputError, Volume};
 pub use resample::Resample;
+pub use stretch::Stretch;
 pub use tone::Tone;
 pub use ts::Demuxer;
 

@@ -11,6 +11,7 @@ use swissecho_core::station::initials;
 use swissecho_core::{Region, Station};
 use swissecho_engine::Phase;
 
+use crate::shows::Pod;
 use crate::state::{Message, Row, Sheet, State, Tab};
 
 pub type Element<'a> = cosmic::Element<'a, Message>;
@@ -61,6 +62,25 @@ pub fn heading<'a>(title: impl Into<Cow<'a, str>> + 'a) -> Element<'a> {
     text::title4(title).apply(container).padding([space.space_s, space.space_s, space.space_xxs, space.space_s]).into()
 }
 
+/// Kürzel auf einer Kachel, wo ein Bild fehlt.
+pub fn badge<'a>(sign: String, side: f32, radius: [f32; 4]) -> Element<'a> {
+    let sign = if side > LOGO { text::title2(sign) } else { text::heading(sign) };
+    let class = theme::Container::custom(move |theme| {
+        let card = &theme.cosmic().primary(false).component;
+        container::Style { text_color: Some(card.on.into()), background: Some(Color::from(card.base).into()), border: border::rounded(radius), ..Default::default() }
+    });
+    sign.apply(container).center(side).class(class).into()
+}
+
+/// Platz in einer Rangliste.
+pub fn rank<'a>(place: usize) -> Element<'a> {
+    let class = theme::Container::custom(|theme| {
+        let accent = &theme.cosmic().accent;
+        container::Style { background: Some(Color::from(accent.base).into()), text_color: Some(accent.on.into()), border: border::rounded(14), ..Default::default() }
+    });
+    text::heading(place.to_string()).apply(container).center(28).class(class).into()
+}
+
 /// Eine Seite, die sich als Ganzes schieben lässt.
 pub fn page<'a>(content: impl Into<Element<'a>>) -> Element<'a> {
     // Rechts bleibt Platz für den Balken, sonst läge er auf dem Inhalt.
@@ -83,10 +103,13 @@ impl State {
 
     pub fn view(&self) -> Element<'_> {
         widget::responsive(|size| {
-            let map = self.tab == Tab::Map;
-            let (id, query, message): (_, _, fn(String) -> Message) =
-                if map { (Self::map_field(), &self.map_query, Message::MapSearch) } else { (Self::search_field(), &self.filter.query, Message::Search) };
-            let field = widget::search_input(self.texts.search, query).id(id).on_input(message);
+            let t = self.texts;
+            let (id, hint, query, message): (_, _, _, fn(String) -> Message) = match self.tab {
+                Tab::Map => (Self::map_field(), t.search, &self.map_query, Message::MapSearch),
+                Tab::Podcasts => (Self::show_field(), t.podcasts_search, &self.shows.query, |text| Message::Pod(Pod::Search(text))),
+                _ => (Self::search_field(), t.search, &self.filter.query, Message::Search),
+            };
+            let field = widget::search_input(hint, query).id(id).on_input(message);
             let field = if query.is_empty() { field } else { field.on_clear(message(String::new())) };
             self.arrange(size, field.into())
         })
@@ -117,11 +140,11 @@ impl State {
             let panel = container(self.player(Size::new(PANEL, size.height), false)).width(PANEL).height(Length::Fill).class(theme::Container::Primary);
             return row::with_capacity(3).push(self.rail()).push(container(self.current(field)).width(Length::Fill)).push(panel).into();
         }
-        if self.open && self.now.station.is_some() {
+        if self.open && (self.clip.is_some() || self.now.station.is_some()) {
             return self.player(size, true);
         }
         let page = container(self.current(field)).height(Length::Fill).width(Length::Fill);
-        let bar = self.shown().map(|station| self.bar(station));
+        let bar = (self.clip.is_some() || self.shown().is_some()).then(|| self.bar());
         if size.width < NARROW {
             return column::with_capacity(3).push(page).push_maybe(bar).push(self.tabs()).into();
         }
@@ -132,6 +155,7 @@ impl State {
         match self.tab {
             Tab::Home => self.home(),
             Tab::Discover => self.discover(field),
+            Tab::Podcasts => self.podcasts(field),
             Tab::Map => self.map(field),
             Tab::Favorites => self.favorites_page(),
             Tab::Settings => self.settings_page(),
@@ -139,11 +163,12 @@ impl State {
     }
 
     /// Reihenfolge wie auf dem Handy.
-    fn places(&self) -> [(Tab, &'static [u8], &'static str); 4] {
+    fn places(&self) -> [(Tab, &'static [u8], &'static str); 5] {
         let t = self.texts;
         [
             (Tab::Home, icons::HOME, t.home),
             (Tab::Discover, icons::SEARCH, t.discover),
+            (Tab::Podcasts, icons::MIC, t.podcasts_tab),
             (Tab::Map, icons::MAP, t.map),
             (Tab::Favorites, icons::HEART, t.favorites),
         ]
@@ -162,7 +187,7 @@ impl State {
                 .width(Length::Fill)
                 .on_press(Message::Go(tab))
         };
-        let mut list = column::with_capacity(6).spacing(space.space_xxxs);
+        let mut list = column::with_capacity(7).spacing(space.space_xxxs);
         for place in self.places() {
             list = list.push(entry(place));
         }
@@ -176,7 +201,7 @@ impl State {
     }
 
     fn tabs(&self) -> Element<'_> {
-        let mut list = row::with_capacity(4).spacing(4);
+        let mut list = row::with_capacity(5).spacing(4);
         for (tab, symbol, label) in self.places() {
             let content = column::with_capacity(2).push(glyph(symbol, 20)).push(single(text::caption(label))).align_x(Alignment::Center).spacing(2);
             list = list.push(
@@ -209,19 +234,16 @@ impl State {
         match self.logos.get(station) {
             Some(logo) => {
                 let size = side * if logo.floating { floating } else if logo.ground.is_some() { seamless } else { 1.0 };
-                let radius = if size < side { [0.0; 4] } else { radius };
+                // Im Kreis rundet sich ein Bild, das seine Ecken hinausstreckte, gerade so weit ab, dass es hineinpasst.
+                let round = radius[0] >= side / 2.0;
+                let reach = (size / side * std::f32::consts::SQRT_2 - 1.0) / 2.0 / (std::f32::consts::SQRT_2 - 1.0);
+                let radius = if size == side { radius } else if round { [reach.max(0.0) * side; 4] } else { [0.0; 4] };
                 let picture = widget::image(logo.picture).content_fit(ContentFit::Contain).border_radius(radius).width(size).height(size);
                 let plate = plate(logo.ground);
                 container(picture).center(side).class(theme::Container::custom(move |_| plate)).into()
             }
             None => {
-                let sign = initials(&station.name);
-                let sign = if side > LOGO { text::title2(sign) } else { text::heading(sign) };
-                let class = theme::Container::custom(move |theme| {
-                    let card = &theme.cosmic().primary(false).component;
-                    container::Style { text_color: Some(card.on.into()), ..plate(Some(card.base.into())) }
-                });
-                sign.apply(container).center(side).class(class).into()
+                badge(initials(&station.name), side, radius)
             }
         }
     }
@@ -252,16 +274,7 @@ impl State {
         for (i, station) in stations.into_iter().enumerate() {
             let tile = self.tile(station, place, CARD, 32.0);
             list = list.push(if ranked {
-                let badge = text::heading(format!("{}", i + 1)).apply(container).center(28).class(theme::Container::custom(|theme| {
-                    let accent = &theme.cosmic().accent;
-                    container::Style {
-                        background: Some(Color::from(accent.base).into()),
-                        text_color: Some(accent.on.into()),
-                        border: border::rounded(14),
-                        ..Default::default()
-                    }
-                }));
-                let place = container(badge).padding([CARD - 38.0, 0.0, 0.0, 4.0]);
+                let place = container(rank(i + 1)).padding([CARD - 38.0, 0.0, 0.0, 4.0]);
                 Element::from(cosmic::iced::widget::stack![tile, place])
             } else {
                 tile
@@ -288,6 +301,7 @@ impl State {
     pub fn state(&self) -> Cow<'_, str> {
         let t = self.texts;
         let quiet = || match self.airing() {
+            _ if self.clip.is_some() => self.clip.as_ref().map_or("", |clip| clip.show.title.as_str()).into(),
             Some(show) => Cow::Borrowed(show.title.as_str()),
             None => self.shown().map(|s| self.about(s)).unwrap_or_default().into(),
         };
@@ -318,14 +332,19 @@ impl State {
     }
 
     /// Leiste unten; ein Klick darauf öffnet den grossen Player.
-    fn bar<'a>(&'a self, station: &'a Station) -> Element<'a> {
+    fn bar(&self) -> Element<'_> {
         let space = theme::spacing();
         let bar = widget::responsive(move |size| {
-            let names = column::with_capacity(2).push(single(text::heading(&station.name))).push(single(text::body(self.state())));
-            let open = row::with_capacity(2).push(self.logo(station, LOGO)).push(names.width(Length::Fill)).spacing(space.space_s).align_y(Alignment::Center);
+            let name = self.title();
+            let picture = match (&self.clip, self.shown()) {
+                (Some(clip), _) => Some(self.picture(&clip.show.image, &clip.show.title, LOGO)),
+                (None, station) => station.map(|station| self.logo(station, LOGO)),
+            };
+            let names = column::with_capacity(2).push(single(text::heading(name))).push(single(text::body(self.state())));
+            let open = row::with_capacity(2).push_maybe(picture).push(names.width(Length::Fill)).spacing(space.space_s).align_y(Alignment::Center);
             let open = button::custom(open)
                 .class(theme::Button::ListItem(theme::active().cosmic().corner_radii.radius_s))
-                .name(&station.name)
+                .name(name)
                 .padding(0)
                 .width(Length::Fill)
                 .on_press(Message::Player(true));
@@ -340,6 +359,14 @@ impl State {
                 .into()
         });
         container(bar).padding([0, space.space_s]).height(BAR).class(theme::Container::Primary).into()
+    }
+
+    /// Name des Senders oder Titel der Folge im Player.
+    pub fn title(&self) -> &str {
+        match &self.clip {
+            Some(clip) => &clip.episode.title,
+            None => self.shown().map_or("", |station| station.name.as_str()),
+        }
     }
 
     pub fn main_button(&self) -> button::IconButton<'_, Message> {

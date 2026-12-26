@@ -9,6 +9,8 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
+use crate::library::Show;
+
 /// Mehr Folgen zeigt keine Seite.
 pub const EPISODES: usize = 40;
 /// Feeds sind bis zu einigen Megabyte gross; was weit darüber liegt, füllte nur den Speicher.
@@ -18,16 +20,7 @@ const NOTES: usize = 20_000;
 /// So viele Folgen lesen wir höchstens, wenn ein Feed mit der ältesten beginnt.
 const RISING: usize = 5000;
 
-/// Eine Sendung, von der es Folgen zum Nachhören gibt.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Show {
-    pub id: String,
-    pub title: String,
-    pub lead: String,
-    pub image: String,
-}
-
-/// Eine Folge. Zeiten in Millisekunden, 0 heisst unbekannt.
+/// Eine Folge. Zeiten in Millisekunden, 0 heisst unbekannt. Ohne Adresse schlägt man sie über die Kennung nach.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Episode {
     pub id: String,
@@ -38,6 +31,13 @@ pub struct Episode {
     pub url: String,
     pub image: String,
     pub notes: String,
+}
+
+impl Episode {
+    /// Woran die App erkennt, ob sie schon einmal lief.
+    pub fn key(&self) -> &str {
+        if self.url.is_empty() { &self.id } else { &self.url }
+    }
 }
 
 /// Zeitangabe aus Feed oder Schnittstelle in Millisekunden, 0 wenn unlesbar.
@@ -223,7 +223,7 @@ fn plain(html: &str) -> String {
 }
 
 /// Manche Podcasts vergeben eine Kennung mehrfach; Listen vertragen das nicht. Dann zählt die Adresse.
-fn unique(list: Vec<Episode>) -> Vec<Episode> {
+pub(crate) fn unique(list: Vec<Episode>) -> Vec<Episode> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for mut episode in list {

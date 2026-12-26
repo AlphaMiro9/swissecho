@@ -11,10 +11,12 @@ mod logos;
 mod map;
 mod platform;
 mod player;
+mod podcasts;
 mod ring;
 mod settings;
 mod setup;
 mod sheets;
+mod shows;
 mod state;
 #[cfg(test)]
 mod tests;

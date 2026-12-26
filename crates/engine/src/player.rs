@@ -2,20 +2,21 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use swissecho_audio::{CHANNELS, Limiter, Output, Resample, Tone, Volume};
+use swissecho_audio::{Output, Volume};
 use swissecho_core::Station;
 use swissecho_core::library::Buffer;
-use swissecho_core::playback::BANDS;
 use ureq::Agent;
 
+use crate::episode::{Clip, Episode, Over};
 use crate::pulse::{Meter, Pulse};
 use crate::record::Recording;
 use crate::stream::{self, Event};
 use crate::tape::Tape;
+use crate::voice::{Flow, Gains, Voice};
 
 /// So oft wird nachgefüllt; der Puffer der Ausgabe reicht für ein Vielfaches davon.
 const TICK: Duration = Duration::from_millis(10);
@@ -29,10 +30,17 @@ const LIVE: f64 = 2.0;
 const FADE: f32 = 30.0;
 /// Erst nach so viel Stille ist ein Aussetzer hörbar; bis dahin hilft der Vorrat der Ausgabe.
 const DRY: Duration = Duration::from_millis(250);
+/// So lange klingt nach dem letzten Ton einer Folge noch der Vorrat der Ausgabe.
+const ECHO: Duration = Duration::from_millis(700);
 
 #[derive(Clone, Debug)]
 pub enum Command {
     Play(Box<Station>),
+    Episode(Box<Clip>),
+    /// In einer Folge zu dieser Sekunde.
+    Seek(f32),
+    /// Tempo der Folgen, 1 ist das gewöhnliche.
+    Speed(f32),
     Stop,
     /// Anhalten; der Sender läuft im Vorrat weiter.
     Pause,
@@ -45,7 +53,7 @@ pub enum Command {
     /// Minuten bis zum Ausschalten, 0 hebt es auf.
     Sleep(u16),
     /// Verstärkung der fünf Regler in Dezibel.
-    Tone([f32; BANDS.len()]),
+    Tone(Gains),
     Volume(f32),
     /// Gilt ab dem nächsten Sender.
     Prefer(Prefer),
@@ -91,6 +99,13 @@ pub struct Places {
 pub struct Snapshot {
     pub phase: Phase,
     pub station: Option<Station>,
+    /// Adresse der Folge, wenn statt eines Senders eine läuft.
+    pub clip: Option<String>,
+    /// Stelle und Länge der Folge in Sekunden; ohne Länge 0.
+    pub position: u32,
+    pub duration: u32,
+    /// Wie die letzte Folge ausging, bis etwas anderes spielt.
+    pub over: Option<Over>,
     /// Laufender Titel laut Sender, sonst leer.
     pub title: String,
     /// So viele Sekunden lässt sich insgesamt zurückspulen, 0 wenn gar nicht.
@@ -159,7 +174,8 @@ impl Engine {
                 agent: stream::agent(),
                 volume: Volume::default(),
                 level: 1.0,
-                gains: [0.0; BANDS.len()],
+                gains: Gains::default(),
+                speed: 1.0,
                 prefer: Prefer::default(),
                 meter: Meter::new(shared),
                 sleep: None,
@@ -167,6 +183,7 @@ impl Engine {
                 speaker: None,
                 searched: None,
                 track: None,
+                episode: None,
             };
             player.tidy();
             player.run(&commands);
@@ -194,33 +211,18 @@ impl Drop for Engine {
 /// Was gerade läuft. Jeder Sender hat seinen eigenen Vorrat und Kanal: Meldungen des vorigen kommen gar nicht mehr an.
 struct Track {
     tape: Arc<Tape>,
-    events: Receiver<Event>,
+    voice: Voice,
     /// Hält den Decoder an, wenn an anderer Stelle weitergespielt wird.
     stop: Arc<AtomicBool>,
-    shape: Option<Shape>,
-    /// Fertig gerechnet, aber noch ohne Platz in der Ausgabe.
-    ready: Vec<f32>,
-    /// Sekunde des Vorrats, die gerade klingt.
-    position: f64,
     /// So weit liegt das Neuste voraus, wenn man live hört: der Schwall, den Server zu Beginn schicken.
     lead: f64,
     /// Ob niemand gesprungen ist oder angehalten hat; dann ist man live, was immer das Netz tut.
     live: bool,
     paused: Option<Instant>,
-    /// Wann zuletzt Ton kam.
-    fed: Instant,
     recording: Option<Recording>,
     /// Ob erst wieder ein Vorrat entstehen soll, und ob schon einmal Ton kam.
     waiting: bool,
     begun: bool,
-}
-
-struct Shape {
-    from: u32,
-    to: u32,
-    resample: Resample,
-    tone: Tone,
-    limiter: Limiter,
 }
 
 struct Player<C, O> {
@@ -231,14 +233,17 @@ struct Player<C, O> {
     volume: Volume,
     /// Lautstärke nach Wunsch des Nutzers, ohne das Ausklingen des Schlaftimers.
     level: f32,
-    gains: [f32; BANDS.len()],
+    gains: Gains,
+    speed: f64,
     prefer: Prefer,
     meter: Meter,
     sleep: Option<Instant>,
     state: Snapshot,
     speaker: Option<Box<dyn Speaker>>,
     searched: Option<Instant>,
+    /// Es läuft ein Sender oder eine Folge, nie beides.
     track: Option<Track>,
+    episode: Option<Episode>,
 }
 
 impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C, O> {
@@ -254,7 +259,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
 
     fn run(&mut self, commands: &Receiver<Command>) {
         loop {
-            let command = if self.track.is_some() {
+            let command = if self.track.is_some() || self.episode.is_some() {
                 commands.recv_timeout(TICK)
             } else {
                 commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -287,17 +292,47 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
                 std::thread::spawn(move || stream::load(&agent, &station, thrifty, &tape));
                 self.publish();
             }
+            Command::Episode(clip) => {
+                self.leave();
+                self.state = Snapshot {
+                    phase: Phase::Connecting,
+                    clip: Some(clip.url.clone()),
+                    position: clip.from as u32,
+                    recorded: self.state.recorded.take(),
+                    sleep: self.state.sleep,
+                    ..Default::default()
+                };
+                self.episode = Some(Episode::start(&self.agent, *clip, self.speed));
+                self.publish();
+            }
+            Command::Seek(seconds) => self.seek(f64::from(seconds)),
+            Command::Speed(speed) => {
+                self.speed = f64::from(speed.clamp(0.5, 3.0));
+                if let Some(episode) = &mut self.episode {
+                    episode.voice.set_speed(self.speed);
+                }
+            }
             Command::Stop => self.stop(),
             Command::Pause => self.pause(),
             Command::Resume => {
+                if let Some(episode) = &mut self.episode {
+                    episode.paused = false;
+                    episode.voice.fed = Instant::now();
+                    self.searched = None;
+                    self.enter(Phase::Playing);
+                }
                 if let Some(track) = &mut self.track {
                     track.paused = None;
-                    track.fed = Instant::now();
+                    track.voice.fed = Instant::now();
                     self.searched = None;
                     self.enter(Phase::Playing);
                 }
             }
             Command::Jump(seconds) => {
+                if let Some(episode) = &self.episode {
+                    let to = episode.voice.position + f64::from(seconds);
+                    self.seek(to);
+                }
                 if let Some(track) = &self.track {
                     let behind = track.behind() - f64::from(seconds);
                     self.go(behind);
@@ -306,13 +341,13 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             Command::Behind(seconds) => self.go(f64::from(seconds)),
             Command::Record(on) => self.record(on),
             Command::Sleep(minutes) => {
-                self.sleep = (minutes > 0 && self.track.is_some()).then(|| Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
+                self.sleep = (minutes > 0 && (self.track.is_some() || self.episode.is_some())).then(|| Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
                 self.volume.set(self.level);
             }
             Command::Tone(gains) => {
                 self.gains = gains;
-                if let Some(shape) = self.track.as_mut().and_then(|t| t.shape.as_mut()) {
-                    shape.tone = tone(shape.to, gains);
+                if let Some(voice) = voice(&mut self.track, &mut self.episode) {
+                    voice.set_tone(gains);
                 }
             }
             Command::Volume(level) => {
@@ -327,6 +362,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     fn leave(&mut self) {
         self.finish();
         self.track = None;
+        self.episode = None;
         self.speaker = None;
         self.searched = None;
     }
@@ -335,18 +371,33 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         self.leave();
         self.sleep = None;
         self.volume.set(self.level);
-        self.state = Snapshot { station: self.state.station.take(), recorded: self.state.recorded.take(), ..Default::default() };
+        let old = std::mem::take(&mut self.state);
+        self.state = Snapshot { station: old.station, clip: old.clip, position: old.position, duration: old.duration, recorded: old.recorded, ..Default::default() };
         self.publish();
     }
 
+    fn seek(&mut self, seconds: f64) {
+        let Some(episode) = &mut self.episode else { return };
+        episode.seek(seconds);
+        // Was noch in der Ausgabe liegt, klänge nach dem Sprung nach.
+        self.speaker = None;
+        self.searched = None;
+    }
+
     fn pause(&mut self) {
-        let Some(track) = &mut self.track else { return };
-        // Vor dem ersten Ton gibt es nichts anzuhalten.
-        if self.state.phase == Phase::Connecting {
-            return self.stop();
+        if let Some(episode) = &mut self.episode {
+            episode.paused = true;
         }
-        track.paused.get_or_insert_with(Instant::now);
-        track.live = false;
+        if let Some(track) = &mut self.track {
+            // Vor dem ersten Ton gibt es nichts anzuhalten.
+            if self.state.phase == Phase::Connecting {
+                return self.stop();
+            }
+            track.paused.get_or_insert_with(Instant::now);
+            track.live = false;
+        } else if self.episode.is_none() {
+            return;
+        }
         self.finish();
         self.speaker = None;
         // Wer pausiert, braucht keinen Schlaftimer mehr.
@@ -367,7 +418,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         let lead = track.lead.max(LIVE);
         let target = (newest - lead - behind.clamp(0.0, REWIND)).max(oldest);
         let Some(offset) = track.tape.offset(target) else { return };
-        let at = track.tape.offset(track.position);
+        let at = track.tape.offset(track.voice.position);
         if let (Some(recording), Some(at)) = (&mut track.recording, at) {
             // Fehler meldet der nächste Durchgang.
             let _ = recording.follow(&track.tape, at, true);
@@ -390,9 +441,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             return;
         }
         let name = self.state.station.as_ref().map_or("", |s| &s.name);
-        let start = track.tape.kind().zip(track.tape.offset(track.position));
+        let start = track.tape.kind().zip(track.tape.offset(track.voice.position));
         track.recording = start.and_then(|(kind, at)| {
-            Recording::start(&self.places.recordings, name, kind, at, track.position).inspect_err(|e| tracing::warn!("Aufnahme: {e}")).ok()
+            Recording::start(&self.places.recordings, name, kind, at, track.voice.position).inspect_err(|e| tracing::warn!("Aufnahme: {e}")).ok()
         });
         self.state.recorded = track.recording.is_none().then_some(Recorded::Failed);
         self.state.recording = track.recording.is_some().then_some(0);
@@ -403,7 +454,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     fn finish(&mut self) {
         let Some(track) = &mut self.track else { return };
         let Some(mut recording) = track.recording.take() else { return };
-        if let Some(at) = track.tape.offset(track.position)
+        if let Some(at) = track.tape.offset(track.voice.position)
             && let Err(e) = recording.follow(&track.tape, at, true)
         {
             tracing::warn!("Aufnahme: {e}");
@@ -448,48 +499,85 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
 
     /// Schiebt so viel Ton weiter, wie die Ausgabe gerade nimmt.
     fn pump(&mut self) {
-        if self.track.as_ref().is_none_or(|t| t.paused.is_some()) || !self.listen() {
+        let paused = self.track.as_ref().is_some_and(|t| t.paused.is_some()) || self.episode.as_ref().is_some_and(|e| e.paused);
+        if paused || (self.track.is_none() && self.episode.is_none()) || !self.listen() {
             return;
         }
         loop {
-            let (Some(track), Some(speaker)) = (&mut self.track, &mut self.speaker) else { return };
-            if !track.ready.is_empty() {
-                let done = speaker.push(&track.ready);
-                self.meter.hear(&track.ready[..done], speaker.rate());
-                track.ready.drain(..done);
-                if !track.ready.is_empty() {
-                    track.fed = Instant::now();
-                    return;
-                }
+            let Some(speaker) = &mut self.speaker else { return };
+            let Some(voice) = voice(&mut self.track, &mut self.episode) else { return };
+            if !voice.drain(speaker.as_mut(), &mut self.meter) {
+                return;
             }
-            let event = if track.saving(self.prefer.buffer) { Err(TryRecvError::Empty) } else { track.events.try_recv() };
-            match event {
-                Ok(Event::At(time)) => track.position = time,
-                Ok(Event::Sound(sound, rate)) => {
-                    let to = speaker.rate();
-                    if let Err(e) = track.add(&sound, rate, to, self.gains) {
-                        tracing::warn!("Umrechnen: {e}");
-                        continue;
+            let rate = speaker.rate();
+            let flow = if self.track.as_mut().is_some_and(|t| t.saving(self.prefer.buffer)) {
+                Flow::Dry
+            } else {
+                let Some(voice) = self::voice(&mut self.track, &mut self.episode) else { return };
+                voice.next(rate, self.gains)
+            };
+            match flow {
+                Flow::Sound => self.enter(Phase::Playing),
+                Flow::Length(length) => {
+                    if let Some(episode) = &mut self.episode {
+                        episode.length = Some(length);
                     }
-                    track.position += (sound.len() / CHANNELS) as f64 / f64::from(rate);
-                    track.fed = Instant::now();
-                    self.enter(Phase::Playing);
                 }
-                Err(TryRecvError::Empty) => {
-                    track.waiting |= track.fed.elapsed() > DRY;
-                    if track.tape.trouble() && (self.state.phase == Phase::Connecting || track.fed.elapsed() > DRY) {
-                        self.enter(Phase::Reconnecting);
+                Flow::End(over) => {
+                    if let Some(episode) = &mut self.episode {
+                        episode.over = Some((Instant::now(), over));
                     }
                     return;
                 }
-                // Der Decoder endet erst mit dem Vorrat.
-                Err(TryRecvError::Disconnected) => return self.stop(),
+                Flow::Dry => return self.starve(),
+                Flow::Gone if self.episode.is_some() => return self.end(Over::Broken),
+                // Der Decoder eines Senders endet erst mit dem Vorrat.
+                Flow::Gone => return self.stop(),
             }
         }
     }
 
+    /// Es kommt nichts nach: Ist das hörbar, und liegt es am Netz?
+    fn starve(&mut self) {
+        let dry = |voice: &Voice| voice.fed.elapsed() > DRY;
+        let trouble = if let Some(track) = &mut self.track {
+            track.waiting |= dry(&track.voice);
+            track.tape.trouble() && dry(&track.voice)
+        } else if let Some(episode) = &self.episode {
+            if let Some((at, over)) = episode.over {
+                if at.elapsed() > ECHO {
+                    self.end(over);
+                }
+                return;
+            }
+            episode.link.trouble.load(Ordering::Relaxed) && dry(&episode.voice)
+        } else {
+            false
+        };
+        let waiting = self.track.as_ref().is_some_and(|t| t.tape.trouble()) && self.state.phase == Phase::Connecting;
+        if trouble || waiting {
+            self.enter(Phase::Reconnecting);
+        }
+    }
+
+    /// Die Folge ist aus.
+    fn end(&mut self, over: Over) {
+        self.leave();
+        self.sleep = None;
+        self.volume.set(self.level);
+        self.state = Snapshot { clip: self.state.clip.take(), position: self.state.position, duration: self.state.duration, over: Some(over), ..Default::default() };
+        self.publish();
+    }
+
     /// Hält Titel, Zeitleiste und Aufnahme auf dem Stand dessen, was gerade klingt.
     fn measure(&mut self) {
+        if let Some(episode) = &self.episode {
+            let new = (episode.voice.position as u32, episode.length.unwrap_or(0.0) as u32);
+            if (self.state.position, self.state.duration) != new {
+                (self.state.position, self.state.duration) = new;
+                self.publish();
+            }
+        }
         let Some(track) = &mut self.track else { return };
         if track.paused.is_some_and(|since| since.elapsed().as_secs_f64() > REWIND) {
             return self.stop();
@@ -498,18 +586,18 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         let (mut available, mut behind) = (0.0, 0.0);
         if let Some((oldest, newest)) = span {
             if track.live {
-                track.lead = newest - track.position;
+                track.lead = newest - track.voice.position;
             }
             behind = track.behind();
             // Nach einer kurzen Pause ist man wieder live, nicht zwei Sekunden dahinter.
             track.live |= track.paused.is_none() && behind < LIVE;
             available = (newest - track.lead - oldest).clamp(behind, REWIND.max(behind));
         }
-        let heard = span.and_then(|_| track.tape.offset(track.position));
+        let heard = span.and_then(|_| track.tape.offset(track.voice.position));
         let title = track.tape.title_at(heard.unwrap_or_else(|| track.tape.cursor())).unwrap_or_default();
         let mut failed = false;
         if let (Some(recording), Some(at)) = (&mut track.recording, heard) {
-            recording.seconds += track.position - std::mem::replace(&mut recording.last, track.position);
+            recording.seconds += track.voice.position - std::mem::replace(&mut recording.last, track.voice.position);
             failed = recording.follow(&track.tape, at, false).inspect_err(|e| tracing::warn!("Aufnahme: {e}")).is_err();
         }
         let recording = track.recording.as_ref().map(|r| r.seconds.max(0.0) as u32);
@@ -543,8 +631,11 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
     }
 }
 
-fn tone(rate: u32, gains: [f32; BANDS.len()]) -> Tone {
-    Tone::new(rate, BANDS.into_iter().zip(gains))
+fn voice<'a>(track: &'a mut Option<Track>, episode: &'a mut Option<Episode>) -> Option<&'a mut Voice> {
+    match track {
+        Some(track) => Some(&mut track.voice),
+        None => episode.as_mut().map(|e| &mut e.voice),
+    }
 }
 
 /// Startet den Decoder an der Stelle `from`.
@@ -561,15 +652,11 @@ impl Track {
         let (events, stop) = decode(&tape, 0);
         Track {
             tape,
-            events,
+            voice: Voice::new(events, 1.0),
             stop,
-            shape: None,
-            ready: Vec::new(),
-            position: 0.0,
             lead: 0.0,
             live: true,
             paused: None,
-            fed: Instant::now(),
             recording: None,
             waiting: true,
             begun: false,
@@ -584,9 +671,9 @@ impl Track {
         let (start, again) = buffer.seconds();
         let least = if self.begun { again } else { start };
         // Ohne genaue Stellen, etwa bei Ogg, entscheidet allein, ob Ton da ist.
-        let ready = self.tape.span().map_or(self.tape.cursor() > 0, |(_, newest)| newest - self.position >= least);
+        let ready = self.tape.span().map_or(self.tape.cursor() > 0, |(_, newest)| newest - self.voice.position >= least);
         // Liefert ein Server knapp im Takt, wäre ewiges Warten schlimmer als ein kleiner Vorrat.
-        self.waiting = !ready && self.fed.elapsed().as_secs_f64() < 2.0 * least + 3.0;
+        self.waiting = !ready && self.voice.fed.elapsed().as_secs_f64() < 2.0 * least + 3.0;
         self.begun |= !self.waiting;
         self.waiting
     }
@@ -595,32 +682,17 @@ impl Track {
         if self.live {
             return 0.0;
         }
-        self.tape.span().map_or(0.0, |(_, newest)| (newest - self.lead - self.position).max(0.0))
+        self.tape.span().map_or(0.0, |(_, newest)| (newest - self.lead - self.voice.position).max(0.0))
     }
 
     fn jump(&mut self, offset: u64, time: f64) {
         self.stop.store(true, Ordering::Relaxed);
-        (self.events, self.stop) = decode(&self.tape, offset);
-        self.ready.clear();
-        self.shape = None;
-        self.position = time;
-        self.fed = Instant::now();
+        let (events, stop) = decode(&self.tape, offset);
+        self.stop = stop;
+        self.voice.jump(events, time);
         if let Some(recording) = &mut self.recording {
             recording.last = time;
         }
-    }
-
-    fn add(&mut self, sound: &[f32], from: u32, to: u32, gains: [f32; BANDS.len()]) -> Result<(), String> {
-        debug_assert!(sound.len().is_multiple_of(CHANNELS));
-        if self.shape.as_ref().is_none_or(|s| (s.from, s.to) != (from, to)) {
-            self.shape = Some(Shape { from, to, resample: Resample::new(from, to)?, tone: tone(to, gains), limiter: Limiter::new(to) });
-        }
-        let Some(shape) = &mut self.shape else { return Ok(()) };
-        let start = self.ready.len();
-        shape.resample.process(sound, &mut self.ready)?;
-        shape.tone.process(&mut self.ready[start..]);
-        shape.limiter.process(&mut self.ready[start..]);
-        Ok(())
     }
 }
 

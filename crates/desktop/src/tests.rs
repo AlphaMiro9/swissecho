@@ -2,12 +2,16 @@
 use cosmic::iced::{Settings, Size};
 use cosmic::widget;
 use iced_test::simulator::Simulator;
-use swissecho_core::library::{Own, Played};
+use swissecho_core::feeds::Episode;
+use swissecho_core::library::{Own, Played, Show};
+use swissecho_core::podcasts::Topic;
 use swissecho_core::programme::Airing;
 use swissecho_core::taste::{Kind as Taste, Moment, Profile};
 use swissecho_core::{Library, Region, Station};
-use swissecho_engine::{Command, Phase, Snapshot};
+use swissecho_engine::loader::Report;
+use swissecho_engine::{Clip, Command, Over, Phase, Snapshot};
 
+use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Action, Change, Clock, Doom, Field, Kind, Message, Popular, Row, Sheet, State, Tab, shipped};
 use crate::view::Element;
 
@@ -116,7 +120,7 @@ fn navigation_and_player_fit_every_width() {
     let mut state = state("de");
     playing(&mut state, 0, "Büne Huber - Bälpmoos");
     for size in [PHONE, DESK, Size::new(1200.0, 700.0)] {
-        for label in ["Start", "Entdecken", "Karte", "Favoriten"] {
+        for label in ["Start", "Entdecken", "Podcasts", "Karte", "Favoriten"] {
             assert!(see(&state, size).find(label).is_ok(), "{label} {size:?}");
         }
         assert!(see(&state, size).find("Büne Huber - Bälpmoos").is_ok());
@@ -318,6 +322,229 @@ fn titles_are_collected_and_kept() {
     assert!(state.sheet.is_none());
 }
 
+const DAY: i64 = 24 * HOUR;
+
+fn podcast(i: usize) -> Show {
+    let names = ["Echo der Zeit", "Hotel Matze", "Ein Podcast mit einem ausgesprochen langen Namen über Gott und die Welt", "Verbrechen", "Zivadiliring", "Lanz + Precht"];
+    Show { id: format!("itunes:{i}"), title: names[i % 6].into(), lead: "Die Hintergrundsendung: Vertieftes und Eingeordnetes zu den wichtigsten Themen des Tages, von Montag bis Sonntag.".into(), image: format!("https://bild.example/{i}") }
+}
+
+fn episodes(i: usize) -> Vec<Episode> {
+    let titles = ["Tessiner SVP muss um Ständeratssitz kämpfen", "Kurz", "Eine Folge mit einem Titel, der so lang ist, dass er auf keinem Bildschirm in zwei Zeilen Platz findet und abgeschnitten wird"];
+    let one = |n: usize| Episode {
+        id: format!("folge-{i}-{n}"),
+        title: format!("{} {n}", titles[n % 3]),
+        show: podcast(i).title,
+        time: NOW - n as i64 * DAY - HOUR,
+        duration: (12 + 17 * n as i64) * 60_000,
+        url: format!("https://ton.example/{i}/{n}.mp3"),
+        notes: "<p>Themen dieser Sendung:</p><ul><li>Erstens</li><li>Zweitens</li></ul><p>Mehr auf <a href=\"https://www.example.ch/sendung\">unserer Seite</a> oder https://example.ch.</p>".into(),
+        ..Default::default()
+    };
+    (0..9).map(one).collect()
+}
+
+fn item(i: usize, n: usize) -> Box<Item> {
+    Box::new(Item { show: podcast(i), episode: episodes(i)[n].clone() })
+}
+
+fn clip(actions: &[Action]) -> Option<&Clip> {
+    actions.iter().find_map(|a| if let Action::Engine(Command::Episode(clip)) = a { Some(&**clip) } else { None })
+}
+
+fn pod(state: &mut State, message: Pod) -> Vec<Action> {
+    state.update(Message::Pod(message))
+}
+
+/// Meldung der Wiedergabe zur laufenden Folge.
+fn heard(state: &mut State, phase: Phase, position: u32, over: Option<Over>) {
+    let url = state.clip.as_ref().map(|clip| clip.episode.url.clone());
+    state.update(Message::Now(Box::new(Snapshot { phase, clip: url, position, duration: 720, over, ..Default::default() })));
+}
+
+#[test]
+fn an_episode_continues_where_it_stopped() {
+    let mut state = state("de");
+    playing(&mut state, 0, "Interpret - Lied");
+    let done = pod(&mut state, Pod::Play(item(0, 0)));
+    assert_eq!(0.0, clip(&done).unwrap().from);
+    assert!(done.iter().any(|a| matches!(a, Action::Episodes(_))), "für «Weitere Folgen»");
+    assert!(state.now.station.is_none() && state.song().is_none());
+    // Eine späte Meldung des Senders bringt ihn nicht zurück.
+    playing(&mut state, 0, "Interpret - Lied");
+    assert!(state.now.station.is_none() && see(&state, PHONE).find("Echo der Zeit").is_ok());
+    heard(&mut state, Phase::Playing, 300, None);
+    state.update(Message::Seek(400.0));
+    assert!(matches!(state.update(Message::Sought)[..], [Action::Engine(Command::Seek(400.0))]));
+    heard(&mut state, Phase::Paused, 405, None);
+    let first = state.catalog.stations[0].id.clone();
+    assert!(played(&state.update(Message::Play(first))).is_some() && state.clip.is_none());
+    assert_eq!(1, state.begun().count());
+    assert_eq!(405.0, clip(&pod(&mut state, Pod::Play(item(0, 0)))).unwrap().from);
+    heard(&mut state, Phase::Playing, 410, None);
+    // Nochmals darauf gedrückt hält an.
+    assert!(matches!(pod(&mut state, Pod::Play(item(0, 0)))[..], [Action::Engine(Command::Pause)]));
+    heard(&mut state, Phase::Idle, 720, Some(Over::Finished));
+    assert_eq!(0, state.begun().count());
+    assert_eq!(0.0, clip(&state.update(Message::Toggle)).unwrap().from, "zu Ende gehört beginnt von vorn");
+    // Nach einem Fehler bleibt die Stelle.
+    heard(&mut state, Phase::Playing, 200, None);
+    heard(&mut state, Phase::Idle, 200, Some(Over::Broken));
+    assert_eq!(200_000, state.library.position(&episodes(0)[0].url));
+    assert_eq!(state.texts.load_failed, state.notice.as_ref().unwrap().0);
+}
+
+#[test]
+fn an_address_is_looked_up_only_when_needed() {
+    let mut state = state("de");
+    let mut bare = item(0, 0);
+    bare.episode.url.clear();
+    let done = pod(&mut state, Pod::Play(bare.clone()));
+    assert!(clip(&done).is_none() && done.iter().any(|a| matches!(a, Action::Sound(_, false))));
+    state.update(Message::Now(Box::default()));
+    assert_eq!(Phase::Connecting, state.now.phase);
+    // Inzwischen läuft etwas anderes: Die Antwort kommt zu spät.
+    let mut late = on("de", Tab::Home);
+    pod(&mut late, Pod::Play(bare.clone()));
+    pod(&mut late, Pod::Play(item(1, 0)));
+    assert!(pod(&mut late, Pod::Sound(bare.clone(), false, Some("https://a.ch/x.mp3".into()))).is_empty());
+    let done = pod(&mut state, Pod::Sound(bare.clone(), false, Some("https://a.ch/x.mp3".into())));
+    assert_eq!("https://a.ch/x.mp3", clip(&done).unwrap().url);
+    assert!(!state.is_new(&bare.episode));
+    state.now.phase = Phase::Idle;
+    pod(&mut state, Pod::Play(bare.clone()));
+    pod(&mut state, Pod::Sound(bare, false, None));
+    assert_eq!((Phase::Idle, state.texts.load_failed), (state.now.phase, &*state.notice.as_ref().unwrap().0));
+}
+
+#[test]
+fn downloads_survive_a_restart_and_play_without_network() {
+    let mut state = state("de");
+    state.shows.folder = "/daten".into();
+    let done = pod(&mut state, Pod::Fetch(item(0, 0)));
+    let [Action::Fetch(file, url)] = &done[..] else { panic!("{done:?}") };
+    assert_eq!(&episodes(0)[0].url, url);
+    assert!(pod(&mut state, Pod::Fetch(item(0, 0))).is_empty(), "schon unterwegs");
+    // Neustart mitten im Laden: Es geht mit derselben Datei weiter, aber erst, wenn das Netz bekannt ist.
+    let saved = serde_json::to_string(&state.library).unwrap();
+    let mut state = State::new(serde_json::from_str(&saved).unwrap(), Profile::default(), Popular::default(), shipped(), clock());
+    state.shows.folder = "/daten".into();
+    let begun = state.begin();
+    assert!(begun.iter().any(|a| matches!(a, Action::Fetch(f, _) if f == file)) && begun.iter().any(|a| matches!(a, Action::Hold(true))));
+    state.library.settings.unmetered_only = true;
+    let first = state.update(Message::Tick(Clock { metered: true, ..clock() }));
+    assert!(first.iter().any(|a| matches!(a, Action::Hold(true))) && !first.iter().any(|a| matches!(a, Action::Hold(false))));
+    assert!(state.update(Message::Tick(clock())).iter().any(|a| matches!(a, Action::Hold(false))));
+    pod(&mut state, Pod::Report(Report::Progress(file.clone(), 0.4)));
+    state.update(Message::Go(Tab::Podcasts));
+    assert!(see(&state, DESK).find("Lädt · 40 %").is_ok() || see(&state, DESK).find(format!("{} · 40 %", state.texts.download_running).as_str()).is_ok());
+    pod(&mut state, Pod::Report(Report::Done(file.clone())));
+    // Geladenes spielt auch, wenn das Netz Daten kostet; anderes nicht.
+    state.update(Message::Tick(Clock { metered: true, ..clock() }));
+    let done = pod(&mut state, Pod::Play(item(0, 0)));
+    assert_eq!(Some(std::path::Path::new("/daten").join(file)), clip(&done).unwrap().file);
+    assert!(clip(&pod(&mut state, Pod::Play(item(0, 1)))).is_none() && state.blocked);
+    let dropped = pod(&mut state, Pod::Drop(file.clone()));
+    assert!(matches!(&dropped[..], [Action::Drop(f)] if f == file) && state.library.downloads.is_empty());
+    // Eine späte Meldung bringt nichts zurück.
+    pod(&mut state, Pod::Report(Report::Progress(file.clone(), 0.9)));
+    assert!(state.shows.progress.is_empty());
+    pod(&mut state, Pod::Fetch(item(0, 2)));
+    let file = state.library.downloads[0].file.clone();
+    pod(&mut state, Pod::Report(Report::Failed(file)));
+    assert!(state.library.downloads.is_empty() && state.notice.is_some());
+}
+
+#[test]
+fn the_inbox_shows_what_is_new() {
+    let mut state = on("de", Tab::Podcasts);
+    let asked = pod(&mut state, Pod::Follow(podcast(0)));
+    assert!(matches!(&asked[..], [Action::Inbox(shows)] if shows.len() == 1));
+    pod(&mut state, Pod::Inbox(Some(vec![(podcast(0), episodes(0))])));
+    assert_eq!(9, state.unheard());
+    // Auf der Startseite höchstens zwei vom selben Podcast.
+    assert_eq!(2, state.fresh().len());
+    state.update(Message::Go(Tab::Home));
+    let first = episodes(0)[0].title.clone();
+    assert!(see(&state, DESK).find(state.texts.your_podcasts).is_ok());
+    state.update(Message::Go(Tab::Podcasts));
+    click(&mut state, DESK, "9 neu");
+    assert_eq!(Some(&Place::Inbox), state.shows.path.last());
+    assert!(clip(&click(&mut state, DESK, &first)).is_some());
+    assert_eq!(8, state.unheard());
+    pod(&mut state, Pod::Clear(episodes(0)[1].url.clone()));
+    assert_eq!((7, 8), (state.unheard(), state.inbox().len()));
+    let label = state.texts.inbox_all_heard;
+    click(&mut state, DESK, label);
+    assert_eq!((0, 8), (state.unheard(), state.inbox().len()));
+    // Ein Ausfall nimmt nicht weg, was schon da ist.
+    pod(&mut state, Pod::Inbox(None));
+    assert_eq!(8, state.inbox().len());
+    pod(&mut state, Pod::Follow(podcast(0)));
+    assert!(state.inbox().is_empty() && state.library.podcasts.is_empty());
+}
+
+#[test]
+fn podcasts_are_found_opened_and_left_again() {
+    let mut state = on("de", Tab::Podcasts);
+    let need = |state: &mut State| pod(state, Pod::Need(Topic::News));
+    assert!(matches!(need(&mut state)[..], [Action::Chart(Topic::News)]));
+    assert!(need(&mut state).is_empty(), "schon unterwegs");
+    pod(&mut state, Pod::Chart(Topic::News, None));
+    assert!(matches!(need(&mut state)[..], [Action::Chart(Topic::News)]), "nach einem Fehler nochmals");
+    pod(&mut state, Pod::Chart(Topic::Top, Some((0..30).map(podcast).collect())));
+    pod(&mut state, Pod::Scroll(120.0));
+    let done = click(&mut state, DESK, "Echo der Zeit");
+    assert!(matches!(&done[..], [Action::Episodes(show)] if show.id == "itunes:0"));
+    pod(&mut state, Pod::Episodes("itunes:0".into(), None));
+    let label = state.texts.retry;
+    assert!(matches!(&click(&mut state, DESK, label)[..], [Action::Episodes(_)]));
+    pod(&mut state, Pod::Episodes("itunes:0".into(), Some((podcast(0), Vec::new()))));
+    assert!(see(&state, DESK).find(state.texts.episodes_empty).is_ok());
+    assert!(matches!(pod(&mut state, Pod::Back)[..], [Action::Return(120.0)]), "zurück an dieselbe Stelle");
+    // Von Thema zu Thema wächst der Weg zurück nicht.
+    pod(&mut state, Pod::Open(Place::Topic(Topic::News)));
+    pod(&mut state, Pod::Open(Place::Topic(Topic::Sport)));
+    assert_eq!(1, state.shows.path.len());
+    pod(&mut state, Pod::Open(Place::Search));
+    assert!(pod(&mut state, Pod::Search("e".into())).is_empty());
+    let [Action::Rest(early)] = pod(&mut state, Pod::Search("ec".into()))[..] else { panic!() };
+    let [Action::Rest(late)] = pod(&mut state, Pod::Search("echo ".into()))[..] else { panic!() };
+    assert!(pod(&mut state, Pod::Rested(early)).is_empty());
+    assert!(matches!(&pod(&mut state, Pod::Rested(late))[..], [Action::Find(text)] if text == "echo"));
+    pod(&mut state, Pod::Found("ec".into(), Some(vec![podcast(1)])));
+    assert_eq!(Some(&Load::Wait), state.shows.hits.as_ref(), "Antwort auf eine alte Frage");
+    pod(&mut state, Pod::Found("echo".into(), Some(Vec::new())));
+    assert!(see(&state, DESK).find(state.texts.podcasts_none).is_ok());
+}
+
+#[test]
+fn metered_networks_fetch_no_podcasts() {
+    let mut state = on("de", Tab::Podcasts);
+    state.library.toggle_follow(podcast(0));
+    state.library.settings.unmetered_only = true;
+    let done = state.update(Message::Tick(Clock { metered: true, ..clock() }));
+    assert!(!done.iter().any(|a| matches!(a, Action::Inbox(_) | Action::Hold(false))));
+    for message in [Pod::Need(Topic::Top), Pod::Look("https://a/b".into()), Pod::Open(Place::Show(podcast(1))), Pod::Open(Place::Inbox)] {
+        assert!(pod(&mut state, message.clone()).is_empty(), "{message:?}");
+    }
+    pod(&mut state, Pod::Open(Place::Show(podcast(1))));
+    assert!(see(&state, DESK).find(state.texts.blocked).is_ok());
+}
+
+#[test]
+fn podcasts_are_learned_apart_from_stations() {
+    let mut state = state("de");
+    pod(&mut state, Pod::Play(item(0, 0)));
+    heard(&mut state, Phase::Playing, 1, None);
+    (0..900).for_each(|i| drop(state.update(Message::Tick(Clock { steady: i * 5000, ..clock() }))));
+    let shows = state.taste.shows(state.clock.moment);
+    assert_eq!(vec![("itunes:0".to_owned(), "Echo der Zeit".to_owned())], shows);
+    assert!(state.podcasts_first());
+    state.update(Message::Set(Change::Personal(false)));
+    assert!(!state.podcasts_first());
+}
+
 fn show(state: &mut State, title: &str, station: usize) {
     let id = state.catalog.stations[station].id.clone();
     let show = |title: &str, start, end| Some(Airing { title: title.into(), start: NOW + start * HOUR, end: NOW + end * HOUR });
@@ -378,13 +605,56 @@ fn bilder() {
                 (1..9).for_each(|i| state.library.toggle_saved(Played { time: NOW - i * 9 * HOUR, station: "Radio Swiss Pop".into(), title: format!("Interpret {i} - Lied") }));
                 sheet(&mut state, Sheet::Titles(true));
             }
+            "podcasts" | "thema" | "podcast" | "posteingang" | "folge" | "shownotes" | "tempo" | "sendung" => {
+                for i in 0..30 {
+                    let color = [(i * 37 % 256) as u8, (i * 91 % 200) as u8, 140];
+                    let mut data = std::io::Cursor::new(Vec::new());
+                    image::RgbImage::from_fn(360, 360, |x, y| image::Rgb(color.map(|c| c.saturating_add((x / 8 + y / 8) as u8)))).write_to(&mut data, image::ImageFormat::Jpeg).unwrap();
+                    // Eines fehlt, damit auch das Kürzel zu sehen ist.
+                    let picture = (i != 3).then(|| widget::image::Handle::from_bytes(data.into_inner()));
+                    state.shows.pictures.insert(podcast(i).image, picture);
+                }
+                state.library.toggle_follow(podcast(2));
+                state.library.toggle_follow(podcast(0));
+                state.update(Message::Go(Tab::Podcasts));
+                pod(&mut state, Pod::Inbox(Some(vec![(podcast(0), episodes(0)), (podcast(2), episodes(2))])));
+                for topic in Topic::ALL {
+                    pod(&mut state, Pod::Chart(topic, Some((0..30).map(podcast).collect())));
+                }
+                pod(&mut state, Pod::Episodes(podcast(0).id, Some((podcast(0), episodes(0)))));
+                pod(&mut state, Pod::Fetch(item(0, 2)));
+                let file = state.library.downloads[0].file.clone();
+                pod(&mut state, Pod::Report(Report::Progress(file, 0.42)));
+                pod(&mut state, Pod::Play(item(0, 2)));
+                heard(&mut state, Phase::Playing, 300, None);
+                match look {
+                    "thema" => drop(pod(&mut state, Pod::Open(Place::Topic(Topic::News)))),
+                    "podcast" => drop(pod(&mut state, Pod::Open(Place::Show(podcast(0))))),
+                    "posteingang" => {
+                        pod(&mut state, Pod::Heard(episodes(0)[1].url.clone()));
+                        pod(&mut state, Pod::Open(Place::Inbox));
+                    }
+                    "folge" => state.open = true,
+                    "shownotes" => drop(pod(&mut state, Pod::Notes(item(0, 0)))),
+                    "tempo" => sheet(&mut state, Sheet::Speed),
+                    "sendung" => {
+                        playing(&mut state, 0, "");
+                        state.clip = None;
+                        playing(&mut state, 0, "");
+                        let id = state.shown().unwrap().id.clone();
+                        state.shows.of.insert(id, Load::Ready((0..12).map(podcast).collect()));
+                        sheet(&mut state, Sheet::Programme);
+                    }
+                    _ => {}
+                }
+            }
             "fehlt" => sheet(&mut state, Sheet::Missing),
             "kanton" => sheet(&mut state, Sheet::Place),
             other => panic!("{other}"),
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung"];
     let build = &build;
     std::thread::scope(|scope| {
         for mode in ["hell", "dunkel"] {

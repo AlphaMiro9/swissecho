@@ -6,6 +6,7 @@ use cosmic::{Apply, theme};
 use swissecho_core::library::{Buffer, Quality};
 use swissecho_core::taste::Kind;
 
+use crate::shows::Pod;
 use crate::state::{Change, Doom, Message, REGIONS, Sheet, State, Tab};
 use crate::texts::{LANGUAGES, fill};
 use crate::view::{Element, glyph, icons, page, sign};
@@ -120,7 +121,8 @@ impl State {
         let mut known = column::with_capacity(8).push(text::body(t.personal_view)).spacing(space.space_xxs).width(Length::Fill);
         let habits = self.taste.habits(&self.stations, self.clock.moment.day);
         let hidden = self.taste.less(Kind::Station);
-        if habits.is_empty() && hidden.is_empty() {
+        let shows = self.taste.less(Kind::Show);
+        if habits.is_empty() && hidden.is_empty() && shows.is_empty() {
             known = known.push(text::caption(t.personal_empty));
         }
         for habit in habits {
@@ -128,12 +130,13 @@ impl State {
             let genre = habit.genre.as_deref().map_or(String::new(), |g| format!(" · {}", self.texts.genre_name(g)));
             known = known.push(column::with_capacity(2).push(text::caption(parts[habit.part])).push(text::body(format!("{name}{genre}"))));
         }
-        if !hidden.is_empty() {
+        if !hidden.is_empty() || !shows.is_empty() {
+            let shows = shows.into_iter().map(|(id, name)| button::standard(name.clone()).trailing_icon(sign(icons::CLEAR)).on_press(Message::Pod(Pod::Less(id, name, false))).into());
             let chips = hidden.into_iter().map(|(id, name)| {
                 let name = self.station(&id).map_or(name, |s| s.name.clone());
-                button::standard(name).trailing_icon(sign(icons::CLOSE)).on_press(Message::Less(id, false)).into()
+                button::standard(name).trailing_icon(sign(icons::CLEAR)).on_press(Message::Less(id, false)).into()
             });
-            known = known.push(text::caption(t.less_list)).push(flex_row(chips.collect()).spacing(space.space_xxs).width(Length::Fill));
+            known = known.push(text::caption(t.less_list)).push(flex_row(chips.chain(shows).collect()).spacing(space.space_xxs).width(Length::Fill));
         }
         section().title(t.personal).add(on).add(known).add(entry(icons::DELETE, t.personal_clear, String::new(), Message::Open(Sheet::Confirm(Doom::Learned)))).into()
     }

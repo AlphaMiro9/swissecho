@@ -2,16 +2,21 @@
 use cosmic::iced::{Alignment, Length, Size};
 use cosmic::widget::{self, button, column, container, flex_row, row, text};
 use cosmic::{Apply, theme};
+use swissecho_core::library::Show;
+use swissecho_core::notes;
 use swissecho_core::places::CANTONS;
 use swissecho_core::playback::{BANDS, MAX_GAIN};
 use swissecho_core::programme;
 use swissecho_engine::Command;
 
+use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Change, Doom, Field, Message, Row, Sheet, State};
 use crate::texts::fill;
 use crate::view::{Element, glyph, icons, sign, single};
 
 const WIDTH: f32 = 440.0;
+/// Tempo der Podcasts in Prozent, wie auf dem Handy.
+const SPEEDS: [u16; 5] = [80, 100, 125, 150, 200];
 
 /// Eine Zeile zum Anklicken.
 fn entry<'a>(symbol: &'static [u8], label: impl Into<std::borrow::Cow<'a, str>>, message: Message) -> Element<'a> {
@@ -26,7 +31,7 @@ fn entry<'a>(symbol: &'static [u8], label: impl Into<std::borrow::Cow<'a, str>>,
         .into()
 }
 
-fn chip<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a, on: bool, message: Message) -> Element<'a> {
+pub fn chip<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a, on: bool, message: Message) -> Element<'a> {
     if on { button::suggested(label) } else { button::standard(label) }.on_press(message).into()
 }
 
@@ -75,6 +80,13 @@ impl State {
                 (if old.is_empty() { t.group_add } else { t.group_rename }, content.into())
             }
             Sheet::Missing => (t.report, self.missing()),
+            Sheet::Speed => {
+                let choice = |percent| chip(format!("{percent} %"), self.settings().speed == percent, Message::Pod(Pod::Speed(percent)));
+                (t.speed, chips(SPEEDS.map(choice).into()))
+            }
+            Sheet::Show(show) => (&show.title, self.show_menu(show)),
+            Sheet::Episode(item) => (&item.episode.title, self.episode_menu(item)),
+            Sheet::Notes(item) => (&item.episode.title, self.notes(item)),
             Sheet::Confirm(doom) => {
                 let title = match doom {
                     Doom::Own => t.remove_custom.split(" (").next().unwrap_or_default(),
@@ -104,7 +116,7 @@ impl State {
         let (symbol, label) = if liked { (icons::HEART, t.favorite_remove) } else { (icons::HEART_OUTLINE, t.favorite_add) };
         list.push(entry(symbol, label, Message::Favorite(id.into())));
         match row {
-            Row::Suggested if self.settings().personal => list.push(entry(icons::CLOSE, t.less, Message::Less(id.into(), true))),
+            Row::Suggested if self.settings().personal => list.push(entry(icons::CLEAR, t.less, Message::Less(id.into(), true))),
             Row::Recent => list.push(entry(icons::DELETE, t.remove, Message::Forget(id.into()))),
             Row::Favorites if liked => {
                 // Ziehen geht nur mit der Maus; diese beiden gehen auch mit der Tastatur.
@@ -125,7 +137,12 @@ impl State {
     fn more(&self) -> Element<'_> {
         let t = self.texts;
         let mut list = Vec::new();
-        if self.shown().is_some_and(|s| programme::address(s).is_some()) {
+        if self.clip.is_some() {
+            list.push(entry(icons::SPEED, format!("{} · {} %", t.speed, self.settings().speed), Message::Open(Sheet::Speed)));
+            list.push(entry(icons::EQUALIZER, t.equalizer, Message::Open(Sheet::Tone)));
+            return entries(list);
+        }
+        if self.shown().is_some_and(|s| programme::address(s).is_some() || programme::has_shows(s)) {
             list.push(entry(icons::MIC, t.now_and_next, Message::Open(Sheet::Programme)));
         }
         list.push(entry(icons::HISTORY, t.history, Message::Open(Sheet::Titles(false))));
@@ -190,15 +207,87 @@ impl State {
         let t = self.texts;
         let shows = self.shown().and_then(|s| self.aired.get(&s.id));
         let mut list = column::with_capacity(2).spacing(theme::spacing().space_s);
-        let Some(shows) = shows.filter(|shows| shows.iter().any(Option::is_some)) else {
+        let again = self.shown().and_then(|s| self.shows.of.get(&s.id));
+        let shows = shows.filter(|shows| shows.iter().any(Option::is_some));
+        if shows.is_none() && !matches!(again, Some(Load::Ready(_) | Load::Wait)) {
             return text::body(t.load_failed).into();
-        };
-        for (label, show) in [t.airing_now, t.airing_next].into_iter().zip(shows) {
+        }
+        for (label, show) in [t.airing_now, t.airing_next].into_iter().zip(shows.into_iter().flatten()) {
             let Some(show) = show else { continue };
             let hours = if show.end > 0 { format!(" · {}–{}", time(show.start), time(show.end)) } else { String::new() };
             list = list.push(column::with_capacity(2).push(text::caption(format!("{label}{hours}"))).push(text::heading(&show.title)).spacing(2));
         }
+        match again {
+            Some(Load::Wait) => list = list.push(text::caption(t.connecting)),
+            Some(Load::Ready(shows)) if !shows.is_empty() => {
+                let line = |show: &Show| {
+                    let content = row::with_capacity(2).push(self.picture(&show.image, &show.title, 40.0)).push(single(text::body(show.title.clone())).width(Length::Fill)).spacing(theme::spacing().space_xs).align_y(Alignment::Center);
+                    button::custom(content)
+                        .class(theme::Button::ListItem(theme::active().cosmic().corner_radii.radius_s))
+                        .name(show.title.clone())
+                        .padding(theme::spacing().space_xxs)
+                        .width(Length::Fill)
+                        .on_press(Message::Pod(Pod::Open(Place::Show(show.clone()))))
+                        .into()
+                };
+                list = list.push(text::heading(t.podcasts)).push(entries(shows.iter().map(line).collect()));
+            }
+            _ => {}
+        }
         list.into()
+    }
+
+    fn show_menu<'a>(&'a self, show: &'a Show) -> Element<'a> {
+        let t = self.texts;
+        let follow = Message::Pod(Pod::Follow(show.clone()));
+        let mut list = vec![if self.library.follows(&show.id) { entry(icons::DELETE, t.remove, follow) } else { entry(icons::ADD, t.subscribe, follow) }];
+        if self.settings().personal && self.shows.suits.iter().any(|known| known.id == show.id) {
+            list.push(entry(icons::CLEAR, t.less, Message::Pod(Pod::Less(show.id.clone(), show.title.clone(), true))));
+        }
+        entries(list)
+    }
+
+    fn episode_menu<'a>(&'a self, item: &'a Item) -> Element<'a> {
+        let t = self.texts;
+        let e = &item.episode;
+        let whole = || Box::new(item.clone());
+        let mut list = vec![entry(icons::PLAY, t.play, Message::Pod(Pod::Play(whole())))];
+        match self.library.download(&e.id, &e.url) {
+            Some(d) => list.push(entry(icons::DELETE, if d.done { t.download_delete } else { t.download_cancel }, Message::Pod(Pod::Drop(d.file.clone())))),
+            None if item.loadable() => list.push(entry(icons::SAVE, t.download, Message::Pod(Pod::Fetch(whole())))),
+            None => {}
+        }
+        list.push(entry(icons::INFO, t.shownotes, Message::Pod(Pod::Notes(whole()))));
+        if !item.show.id.is_empty() && self.shows.path.last() != Some(&Place::Show(item.show.clone())) {
+            list.push(entry(icons::MIC, item.show.title.as_str(), Message::Pod(Pod::Open(Place::Show(item.show.clone())))));
+        }
+        if self.library.position(&e.url) > 0 {
+            list.push(entry(icons::CLEAR, t.remove, Message::Pod(Pod::Forget(e.url.clone()))));
+        } else if self.is_new(e) {
+            list.push(entry(icons::CHECK, t.inbox_heard, Message::Pod(Pod::Heard(e.key().into()))));
+        }
+        entries(list)
+    }
+
+    /// Der Text zur Folge; Adressen darin lassen sich anklicken.
+    fn notes<'a>(&'a self, item: &'a Item) -> Element<'a> {
+        let t = self.texts;
+        let load = self.shows.episodes.get(&item.show.id);
+        let full = load.and_then(Load::ready).and_then(|list| list.iter().find(|e| e.key() == item.episode.key()));
+        let raw = if item.episode.notes.is_empty() { full.map_or("", |e| e.notes.as_str()) } else { &item.episode.notes };
+        let spans = notes::spans(raw);
+        if spans.is_empty() {
+            return text::body(if load == Some(&Load::Wait) { t.connecting } else { t.load_failed }).into();
+        }
+        let accent = cosmic::iced::Color::from(theme::active().cosmic().accent_text_color());
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|span| {
+                let colored = span.link.is_some().then_some(accent);
+                cosmic::iced::widget::span(span.text).underline(colored.is_some()).color_maybe(colored).link_maybe(span.link)
+            })
+            .collect();
+        cosmic::iced::widget::rich_text(spans).on_link_click(Message::Show).size(14).width(Length::Fill).into()
     }
 
     fn missing(&self) -> Element<'_> {
@@ -238,7 +327,7 @@ fn search_for(t: &'static crate::texts::Texts, title: &str) -> Element<'static> 
     ])
 }
 
-fn local(ms: i64) -> Option<jiff::ZonedDateTime> {
+pub fn local(ms: i64) -> Option<jiff::ZonedDateTime> {
     Some(jiff::Timestamp::from_millisecond(ms).ok()?.to_zoned_datetime(jiff::tz::TimeZone::system()))
 }
 

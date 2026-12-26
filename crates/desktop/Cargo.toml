@@ -1,12 +1,12 @@
 [package]
 name = "swissecho"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license.workspace = true
 description = "Schweizer Radio für Linux und Windows"
 
 [dependencies]
-image = { version = "0.25", default-features = false, features = ["webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 dirs = "7"
 include_dir = "0.7"
 jiff = "1"

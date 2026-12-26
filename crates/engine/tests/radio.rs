@@ -7,9 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use swissecho_core::Station;
-use swissecho_engine::{Command, Engine, Phase, Places, Recorded, Snapshot, Speaker};
+use swissecho_engine::loader::{Loader, Report};
+use swissecho_engine::{Clip, Command, Engine, Phase, Over, Places, Recorded, Snapshot, Speaker};
 
 const TON: &[u8] = include_bytes!("../../audio/tests/data/ton440.mp3");
+/// Zwölf Sekunden, die alle vier Sekunden höher klingen.
+const FOLGE: &[u8] = include_bytes!("../../audio/tests/data/folge.mp3");
 const INTERVAL: usize = 1000;
 
 struct Radio {
@@ -29,10 +32,16 @@ fn radio() -> Radio {
             std::thread::spawn(move || {
                 let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
                 let path = lines.next().unwrap().unwrap().split(' ').nth(1).unwrap().to_owned();
-                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
-                log.lock().unwrap().push(path.clone());
+                let head: Vec<String> = lines.map_while(Result::ok).take_while(|l| !l.is_empty()).collect();
+                let field = |name: &str| head.iter().find_map(|l| l.to_lowercase().strip_prefix(&format!("{name}: ")).map(str::to_owned));
+                let from = field("range").map_or(0, |r| r.trim_start_matches("bytes=").trim_end_matches('-').parse().unwrap());
+                let nth = {
+                    let mut log = log.lock().unwrap();
+                    log.push(path.clone());
+                    log.iter().filter(|p| **p == path).count()
+                };
                 let mut out = socket;
-                let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ";
+                let head: &str = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ";
                 match path.as_str() {
                     "/gut" => {
                         write!(out, "{head}audio/mpeg\r\nicy-metaint: {INTERVAL}\r\n\r\n").unwrap();
@@ -51,6 +60,22 @@ fn radio() -> Radio {
                         write!(out, "{head}audio/mpeg\r\n\r\n").unwrap();
                         out.write_all(TON).unwrap();
                     }
+                    // Reisst zweimal ab, einmal mitten in der Antwort.
+                    "/folge" | "/weich" | "/namenlos" => {
+                        let from = if field("if-range").is_some_and(|tag| tag != "\"a\"") { 0 } else { from };
+                        let rest = &FOLGE[from.min(FOLGE.len())..];
+                        let status = if from > 0 { format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{}", FOLGE.len() - 1, FOLGE.len()) } else { "200 OK".into() };
+                        let tag = if path == "/namenlos" { "" } else { "ETag: \"a\"\r\n" };
+                        write!(out, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Type: audio/mpeg\r\n{tag}Content-Length: {}\r\n\r\n", rest.len()).unwrap();
+                        let most = if path != "/weich" && nth <= 2 { 30_000 } else { usize::MAX };
+                        let _ = out.write_all(&rest[..rest.len().min(most)]);
+                    }
+                    // Kennt keine Teile und nennt keine Länge.
+                    "/starr" => {
+                        write!(out, "{head}audio/mpeg\r\n\r\n").unwrap();
+                        let _ = out.write_all(FOLGE);
+                    }
+                    "/anmeldung" => write!(out, "{head}text/html\r\nContent-Length: 6\r\n\r\n<html>").unwrap(),
                     "/liste.m3u8" => write!(out, "{head}application/x-mpegurl\r\n\r\n#EXTM3U\n#EXTINF:-1,x\n{own}/gut\n").unwrap(),
                     _ => write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").unwrap(),
                 }
@@ -287,4 +312,119 @@ fn the_sleep_timer_shows_its_minutes_and_ends_with_the_station() {
     s.wait("gestellt", |s| s.sleep == 15);
     s.engine.send(Command::Pause);
     s.wait("aufgehoben", |s| s.sleep == 0);
+}
+
+fn clip(url: String, from: f64) -> Command {
+    Command::Episode(Box::new(Clip { url, file: None, from }))
+}
+
+#[test]
+fn an_episode_survives_a_broken_line_and_ends() {
+    let radio = radio();
+    let s = setup(0, false);
+    s.engine.send(Command::Speed(2.0));
+    s.engine.send(clip(format!("{}/folge", radio.base), 0.0));
+    let state = s.wait("Ton", |s| s.phase == Phase::Playing && s.duration > 0);
+    assert_eq!((12, true), (state.duration, state.station.is_none()));
+    let state = s.wait("Schluss", |s| s.over.is_some());
+    assert_eq!((Some(Over::Finished), Phase::Idle), (state.over, state.phase));
+    assert!((11..=12).contains(&state.position), "{state:?}");
+    // Mit doppeltem Tempo klingt die Hälfte: sechs Sekunden Stereo, davon der grösste Teil laut.
+    let heard = s.heard.load(Ordering::Relaxed) / 2;
+    assert!((200_000..290_000).contains(&heard), "{heard}");
+    assert_eq!(3, radio.asked.lock().unwrap().len());
+}
+
+#[test]
+fn an_episode_starts_anywhere_and_jumps() {
+    let radio = radio();
+    let s = setup(0, false);
+    s.engine.send(clip(format!("{}/weich", radio.base), 6.0));
+    s.wait("mittendrin", |s| s.phase == Phase::Playing && s.position >= 6);
+    s.engine.send(Command::Jump(-4.0));
+    s.wait("zurück", |s| (2..4).contains(&s.position));
+    s.engine.send(Command::Pause);
+    let paused = s.wait("Pause", |s| s.phase == Phase::Paused);
+    s.engine.send(Command::Seek(9.0));
+    s.engine.send(Command::Resume);
+    let state = s.wait("weiter", |s| s.phase == Phase::Playing && s.position >= 9);
+    assert!(paused.position < 5 && state.position <= 10, "{state:?}");
+    // Viele Sprünge hintereinander: Es zählt der letzte.
+    (0..20).for_each(|i| s.engine.send(Command::Seek(f32::from(i as u8 % 11))));
+    s.engine.send(Command::Seek(1.0));
+    s.wait("letzter Sprung", |s| s.position == 1);
+    s.engine.send(Command::Seek(900.0));
+    s.wait("Schluss", |s| s.over == Some(Over::Finished));
+    s.engine.send(Command::Play(station("a", format!("{}/gut", radio.base))));
+    let state = s.wait("Sender", |s| s.phase == Phase::Playing);
+    assert_eq!((None, None), (state.clip, state.over));
+}
+
+#[test]
+fn a_missing_or_silent_episode_is_reported() {
+    let radio = radio();
+    let s = setup(0, false);
+    for path in ["weg", "anmeldung"] {
+        s.engine.send(clip(format!("{}/{path}", radio.base), 5.0));
+        s.wait("kaputt", |s| s.over == Some(Over::Broken));
+    }
+    // Ohne Längenangabe geht es trotzdem, nur nicht ab der gewünschten Stelle.
+    s.engine.send(clip(format!("{}/starr", radio.base), 5.0));
+    s.wait("Ton", |s| s.phase == Phase::Playing);
+}
+
+/// Wartet auf die erste Meldung, die kein Fortschritt ist.
+fn outcome(reports: &Receiver<Report>) -> Report {
+    loop {
+        match reports.recv_timeout(Duration::from_secs(15)).expect("keine Meldung") {
+            Report::Progress(..) => {}
+            other => return other,
+        }
+    }
+}
+
+#[test]
+fn a_download_continues_after_a_broken_line_and_a_restart() {
+    let radio = radio();
+    let folder = std::env::temp_dir().join(format!("swissecho-laden-{}", std::process::id()));
+    let loader = |folder: &std::path::Path| {
+        let (send, reports) = channel();
+        (Loader::new(folder.into(), move |r| drop(send.send(r))), reports)
+    };
+    // Was vor dem Neustart schon da war, wird nicht nochmals geholt.
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("eins.teil"), &FOLGE[..20_000]).unwrap();
+    std::fs::write(folder.join("eins.marke"), "\"a\"").unwrap();
+    // Diese Datei hat sich seither geändert.
+    std::fs::write(folder.join("neu.teil"), [7; 5000]).unwrap();
+    std::fs::write(folder.join("neu.marke"), "\"alt\"").unwrap();
+    let (first, reports) = loader(&folder);
+    first.hold(true);
+    first.start("eins", &format!("{}/folge", radio.base));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(radio.asked.lock().unwrap().is_empty(), "angehalten");
+    first.hold(false);
+    assert_eq!(Report::Done("eins".into()), outcome(&reports));
+    assert!(std::fs::read(folder.join("eins")).unwrap() == FOLGE);
+    assert_eq!(2, radio.asked.lock().unwrap().len());
+    first.start("neu", &format!("{}/weich", radio.base));
+    first.start("starr", &format!("{}/starr", radio.base));
+    assert_eq!([Report::Done("neu".into()), Report::Done("starr".into())], [outcome(&reports), outcome(&reports)]);
+    assert!(["neu", "starr"].iter().all(|f| std::fs::read(folder.join(f)).unwrap() == FOLGE));
+    // Dieser Server nennt kein Merkmal; auch dort geht es nach dem Abriss weiter statt von vorn.
+    std::fs::write(folder.join("namenlos.teil"), [7; 5000]).unwrap();
+    std::fs::write(folder.join("namenlos.marke"), "laenge:99999").unwrap();
+    first.start("namenlos", &format!("{}/namenlos", radio.base));
+    assert_eq!(Report::Done("namenlos".into()), outcome(&reports));
+    assert!(std::fs::read(folder.join("namenlos")).unwrap() == FOLGE);
+    for wrong in ["weg", "anmeldung", "liste.m3u8"] {
+        first.start(wrong, &format!("{}/{wrong}", radio.base));
+        assert_eq!(Report::Failed(wrong.into()), outcome(&reports));
+    }
+    first.start("nie", &format!("{}/gut", radio.base));
+    while !matches!(reports.recv_timeout(Duration::from_secs(5)).unwrap(), Report::Progress(..)) {}
+    ["nie", "neu", "starr", "namenlos"].iter().for_each(|f| first.remove(f));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(1, std::fs::read_dir(&folder).unwrap().count());
+    std::fs::remove_dir_all(folder).unwrap();
 }

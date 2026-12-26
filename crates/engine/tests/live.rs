@@ -4,7 +4,9 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use swissecho_core::{Catalog, Station};
-use swissecho_engine::{Command, Engine, Phase, Places, Speaker};
+use swissecho_core::podcasts::Topic;
+use swissecho_engine::podcasts::Podcasts;
+use swissecho_engine::{Clip, Command, Engine, Phase, Places, Speaker};
 
 const CATALOG: &str = include_str!("../../../android/app/src/main/assets/catalog.json");
 
@@ -126,4 +128,46 @@ fn every_station_plays() {
     println!("stumm:\n{}", silent.join("\n"));
     // Einzelne Sender sind immer gerade ausser Betrieb.
     assert!(silent.len() * 50 < count);
+}
+
+/// Die neuste Folge der beliebtesten Podcasts: mittendrin beginnen und weit nach vorn springen.
+#[test]
+#[ignore = "braucht Netz"]
+fn popular_episodes_play_and_jump() {
+    let web = Podcasts::new(places().cache);
+    let shows = web.topic(Topic::Top, 0).unwrap();
+    let failed = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for show in &shows[..24] {
+            let (web, failed) = (&web, &failed);
+            scope.spawn(move || {
+                let Some(url) = web.episodes(show).and_then(|(_, list)| Some(list.first()?.url.clone())) else {
+                    return failed.lock().unwrap().push(format!("{}: keine Folge", show.title));
+                };
+                let (send, states) = channel();
+                let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+                let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
+                let wait = |from: u32| {
+                    let start = Instant::now();
+                    loop {
+                        let state = states.recv_timeout(Duration::from_secs(15).saturating_sub(start.elapsed())).ok()?;
+                        if state.phase == Phase::Playing && state.duration > 0 && (from..from + 8).contains(&state.position) {
+                            return Some((start.elapsed().as_millis(), state.duration));
+                        }
+                    }
+                };
+                engine.send(Command::Episode(Box::new(Clip { url: url.clone(), file: None, from: 60.0 })));
+                let first = wait(59);
+                let far = first.map_or(0, |(_, length)| length * 3 / 4);
+                engine.send(Command::Seek(far as f32));
+                let second = first.and_then(|_| wait(far + 1));
+                println!("{}: Start {first:?}, Sprung auf {far} s {second:?}", show.title);
+                if second.is_none() {
+                    failed.lock().unwrap().push(format!("{}: {url}", show.title));
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.len() <= 2, "{failed:#?}");
 }

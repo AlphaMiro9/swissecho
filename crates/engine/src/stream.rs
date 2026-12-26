@@ -12,11 +12,12 @@ use swissecho_core::playback::{addresses, retry_delay};
 use ureq::{Agent, ResponseExt};
 use url::Url;
 
+use crate::episode::Over;
 use crate::hls::{Hls, is_hls};
 use crate::tape::Tape;
 
 /// Kommt so lange nichts, ist die Verbindung tot, auch wenn es niemand gesagt hat.
-const SILENCE: Duration = Duration::from_secs(12);
+pub const SILENCE: Duration = Duration::from_secs(12);
 /// Eine Senderliste ist wenige Zeilen lang; mehr lesen wir von einer fremden Adresse nicht.
 pub const LIST: u64 = 1_000_000;
 /// Lief ein Sender so lange, war die Adresse gut: Ein Aussetzer beginnt wieder von vorn zu zählen.
@@ -27,6 +28,10 @@ pub enum Event {
     At(f64),
     /// Stereo mit seiner Abtastrate.
     Sound(Vec<f32>, u32),
+    /// Länge einer Folge in Sekunden.
+    Length(f64),
+    /// Eine Folge ist aus; ein Sender endet nie von selbst.
+    End(Over),
 }
 
 pub fn agent() -> Agent {
@@ -149,7 +154,7 @@ pub fn resolve(base: &str, address: &str) -> Result<String, String> {
     Url::parse(base).and_then(|base| base.join(address)).map(Into::into).map_err(|e| e.to_string())
 }
 
-fn header<'a>(response: &'a Response, name: &str) -> &'a str {
+pub fn header<'a>(response: &'a Response, name: &str) -> &'a str {
     response.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").trim()
 }
 
@@ -169,14 +174,14 @@ fn first_address(list: &str) -> Option<&str> {
 
 /// Liest in einem eigenen Faden vor und merkt, wenn die Leitung still wird. Der Vorrat ist begrenzt, damit ein
 /// schneller Server weder Speicher noch Datenvolumen füllt.
-struct Watched {
-    parts: Receiver<Vec<u8>>,
+pub struct Watched {
+    parts: Receiver<io::Result<Vec<u8>>>,
     part: Vec<u8>,
     at: usize,
 }
 
 impl Watched {
-    fn new(mut from: impl Read + Send + 'static) -> Self {
+    pub fn new(mut from: impl Read + Send + 'static) -> Self {
         let (send, parts) = sync_channel(64);
         std::thread::spawn(move || {
             loop {
@@ -185,9 +190,10 @@ impl Watched {
                     Ok(0) => return,
                     Ok(n) => part.truncate(n),
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(_) => return,
+                    // Abgerissen ist etwas anderes als zu Ende.
+                    Err(e) => return drop(send.send(Err(e))),
                 }
-                if send.send(part).is_err() {
+                if send.send(Ok(part)).is_err() {
                     return;
                 }
             }
@@ -198,9 +204,16 @@ impl Watched {
 
 impl Read for Watched {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.wait(out, SILENCE)
+    }
+}
+
+impl Watched {
+    pub fn wait(&mut self, out: &mut [u8], most: Duration) -> io::Result<usize> {
         if self.at == self.part.len() {
-            match self.parts.recv_timeout(SILENCE) {
-                Ok(part) => (self.part, self.at) = (part, 0),
+            match self.parts.recv_timeout(most) {
+                Ok(Err(e)) => return Err(e),
+                Ok(Ok(part)) => (self.part, self.at) = (part, 0),
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
                 Err(RecvTimeoutError::Timeout) => return Err(io::ErrorKind::TimedOut.into()),
             }

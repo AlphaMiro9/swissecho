@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use swissecho_core::ear::{Ear, Heard};
 use swissecho_core::favorites::{self, Group};
-use swissecho_core::library::{self, Buffer, Library, Played, Quality, Settings, song_of};
+use swissecho_core::library::{self, Buffer, Library, Played, Quality, Settings, Show, song_of};
+use swissecho_core::podcasts::Topic;
 use swissecho_core::programme::{self, Airing};
 use swissecho_core::search::fold;
 use swissecho_core::taste::{Kind as Taste, Moment, Profile, Wish};
@@ -13,12 +14,15 @@ use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Snapshot};
 
 use crate::logos::Logos;
 use crate::map::View;
+use crate::shows::{Item, Pod, Shows};
 use crate::texts::{self, Texts, fill};
 
 const CATALOG: &[u8] = include_bytes!("../../../android/app/src/main/assets/catalog.json");
 /// So viele Sender fasst die Senderwahl.
 const DIAL: usize = 60;
 const HOUR: i64 = 3_600_000;
+/// Unterscheidet beim Mitzählen Sendungen von Sendern.
+const SHOW: &str = "sendung:";
 
 pub const REGIONS: [(Region, &str); 4] =
     [(Region::De, "Deutsch"), (Region::Fr, "Français"), (Region::It, "Italiano"), (Region::Rm, "Rumantsch")];
@@ -32,6 +36,7 @@ pub fn shipped() -> Catalog {
 pub enum Tab {
     Home,
     Discover,
+    Podcasts,
     Map,
     Favorites,
     Settings,
@@ -56,6 +61,11 @@ pub enum Sheet {
     /// Name einer Gruppe: bisheriger Name, leer für eine neue, und der Sender, der hineinkommt.
     Group(String, Option<String>),
     Missing,
+    Speed,
+    /// Was sich mit einem Podcast oder einer Folge tun lässt.
+    Show(Show),
+    Episode(Box<Item>),
+    Notes(Box<Item>),
     Confirm(Doom),
 }
 
@@ -108,6 +118,7 @@ pub enum Change {
 #[derive(Clone, Debug)]
 pub enum Message {
     Go(Tab),
+    Pod(Pod),
     Search(String),
     /// Eine Auswahl aus einem Filter; die erste Zeile heisst «Alle».
     Pick(Kind, usize),
@@ -128,7 +139,7 @@ pub enum Message {
     Turn(f32),
     /// Die Senderwahl um so viele Sender drehen.
     Dial(i32),
-    /// Den Griff der Zeitleiste ziehen: so viele Sekunden hinter Live.
+    /// Den Griff der Zeitleiste ziehen: so viele Sekunden hinter Live oder in der Folge.
     Seek(f32),
     Sought,
     /// Die Senderwahl steht seit dieser Drehung still.
@@ -190,6 +201,22 @@ pub enum Action {
     Import,
     Recordings,
     Delete(PathBuf),
+    /// Eine Seite wieder dorthin schieben, wo sie war.
+    Return(f32),
+    /// Nach kurzer Ruhe im Suchfeld mit [`Pod::Rested`] antworten.
+    Rest(u64),
+    Chart(Topic),
+    Find(String),
+    Episodes(Show),
+    Inbox(Vec<Show>),
+    Shows(Box<Station>),
+    Sound(Box<Item>, bool),
+    Picture(String),
+    /// Datei und Adresse.
+    Fetch(String, String),
+    Drop(String),
+    /// Mit dem Laden warten, solange das Netz Daten kostet.
+    Hold(bool),
 }
 
 /// Zeit und Netz, wie sie das Fenster alle paar Sekunden meldet.
@@ -283,6 +310,9 @@ pub struct State {
     guest: Option<Station>,
 
     pub now: Snapshot,
+    /// Die Folge im Player; dann steht dort kein Sender.
+    pub clip: Option<Item>,
+    pub shows: Shows,
     pub clock: Clock,
     started: bool,
     ear: Ear,
@@ -340,6 +370,8 @@ impl State {
             seek: None,
             guest: None,
             now: Snapshot::default(),
+            clip: None,
+            shows: Shows::default(),
             calm: clock.calm,
             clock,
             started: false,
@@ -504,8 +536,14 @@ impl State {
             Action::Engine(self.prefer()),
             Action::Engine(Command::Volume(self.settings().volume)),
             Action::Engine(Command::Tone(self.settings().gains)),
+            self.speed(),
+            // Bis bekannt ist, was das Netz kostet.
+            Action::Hold(true),
             Action::Recordings,
         ]
+        .into_iter()
+        .chain(self.unfinished())
+        .collect()
     }
 
     /// Spielt beim Start weiter, sobald bekannt ist, was das Netz kostet.
@@ -520,6 +558,8 @@ impl State {
 
     fn play(&mut self, station: Station) -> Vec<Action> {
         self.browsing = None;
+        self.clip = None;
+        self.shows.asked = false;
         if self.dial().iter().all(|s| s.id != station.id) {
             self.guest = Some(station.clone());
         }
@@ -539,7 +579,7 @@ impl State {
         vec![Action::Engine(self.prefer()), Action::Engine(Command::Play(Box::new(station)))]
     }
 
-    fn say(&mut self, text: impl Into<String>) {
+    pub fn say(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), self.clock.steady + 6000));
     }
 
@@ -547,7 +587,14 @@ impl State {
     fn hear(&mut self, now: Snapshot) -> Vec<Action> {
         let old = std::mem::replace(&mut self.now, now);
         let t = self.texts;
-        if self.now.station.is_none() {
+        if self.clip.is_some() {
+            // Eine letzte Meldung des Senders von vorhin.
+            self.now.station = None;
+            if self.shows.asked {
+                self.now.phase = Phase::Connecting;
+            }
+            self.follow_clip(&old);
+        } else if self.now.station.is_none() {
             self.now.station = old.station;
         }
         if let (Some(station), 0) = (&self.now.station, self.now.behind)
@@ -568,18 +615,36 @@ impl State {
 
     /// Zählt mit, was gehört wird, sofern der Nutzer das will.
     fn learn(&mut self) {
-        let id = self.now.station.as_ref().map(|s| s.id.clone());
+        let show = self.clip.as_ref().map(|clip| format!("{SHOW}{}", clip.show.id));
+        let id = show.or_else(|| self.now.station.as_ref().map(|s| s.id.clone()));
         let heard = self.ear.update(id.as_deref(), self.now.phase == Phase::Playing, self.clock.steady);
         if !self.settings().personal {
             return;
         }
         for heard in heard {
             match heard {
+                Heard::Minutes(id, minutes) if id.starts_with(SHOW) => {
+                    let id = &id[SHOW.len()..];
+                    let name = self.library.started.iter().find(|s| s.show_id == id).map_or("", |s| s.show.as_str());
+                    self.taste.listen(Taste::Show, id, name, minutes, self.clock.moment);
+                }
+                // Von einem Sender zu einer Folge zu wechseln, heisst nicht, dass er nicht gefiel.
+                Heard::Skipped { from, to } if from.starts_with(SHOW) || to.starts_with(SHOW) => continue,
                 Heard::Minutes(id, minutes) => self.taste.listen(Taste::Station, &id, "", minutes, self.clock.moment),
                 Heard::Skipped { from, .. } => self.taste.skip(&from, self.clock.moment.day),
             }
             self.learned = true;
         }
+    }
+
+    /// Hält an, was in diesem Netz nicht laufen soll.
+    fn restrict(&mut self) -> Vec<Action> {
+        let mut out = vec![Action::Hold(!self.free())];
+        if !self.free() && self.active() && !self.offline() {
+            self.blocked = true;
+            out.push(Action::Engine(Command::Stop));
+        }
+        out
     }
 
     /// Fragt nach, was veraltet ist.
@@ -588,20 +653,23 @@ impl State {
         if clock.metered != self.clock.metered {
             self.clock = clock;
             out.push(Action::Engine(self.prefer()));
-            if clock.metered && self.settings().unmetered_only && self.active() {
-                self.blocked = true;
-                out.push(Action::Engine(Command::Stop));
-            }
+            out.extend(self.restrict());
         }
         self.clock = clock;
+        if !self.started {
+            out.push(Action::Hold(!self.free()));
+        }
         self.calm = clock.calm;
         out.extend(self.resume());
         self.learn();
         if self.notice.as_ref().is_some_and(|(_, until)| *until <= clock.steady) {
             self.notice = None;
         }
-        if clock.metered && self.settings().unmetered_only {
+        if !self.free() {
             return out;
+        }
+        if clock.now >= self.shows.inbox_due && !self.library.podcasts.is_empty() {
+            out.extend(self.collect());
         }
         if !(0..HOUR).contains(&(clock.now - self.popular.time)) {
             // Schon jetzt merken: Auch ein Fehlschlag wartet bis zum nächsten Versuch.
@@ -659,10 +727,7 @@ impl State {
             Change::UnmeteredOnly(on) => {
                 settings.unmetered_only = on;
                 self.blocked &= on;
-                if on && self.clock.metered && self.active() {
-                    self.blocked = true;
-                    out.push(Action::Engine(Command::Stop));
-                }
+                out.extend(self.restrict());
             }
             Change::AutoUpdate(on) => settings.auto_update = on,
             Change::Quality(quality) => {
@@ -767,10 +832,14 @@ impl State {
                 self.tab = tab;
                 self.open = false;
                 self.top();
+                if tab == Tab::Podcasts {
+                    self.enter_podcasts();
+                }
                 if tab == Tab::Favorites {
                     return vec![Action::Recordings];
                 }
             }
+            Message::Pod(message) => return self.pod(message),
             Message::Search(query) => {
                 self.filter.query = query;
                 self.find();
@@ -816,6 +885,9 @@ impl State {
                 if self.active() {
                     return vec![Action::Engine(Command::Pause)];
                 }
+                if self.clip.is_some() {
+                    return self.play_again();
+                }
                 return self.now.station.clone().map(|station| self.play(station)).unwrap_or_default();
             }
             Message::Surprise => {
@@ -834,6 +906,12 @@ impl State {
                 }
             }
             Message::Seek(behind) => self.seek = Some(behind),
+            Message::Sought if self.clip.is_some() => {
+                let Some(at) = self.seek.take() else { return Vec::new() };
+                // Schon jetzt zeigen, sonst spränge der Griff bis zur Antwort zurück.
+                self.now.position = at as u32;
+                return vec![Action::Engine(Command::Seek(at))];
+            }
             Message::Sought => return self.seek.take().map(|behind| Action::Engine(Command::Behind(behind))).into_iter().collect(),
             Message::Dial(step) => {
                 let next = {
@@ -932,7 +1010,11 @@ impl State {
             Message::Open(sheet) => {
                 self.name = if let Sheet::Group(name, _) = &sheet { name.clone() } else { String::new() };
                 self.address.clear();
+                let programme = sheet == Sheet::Programme;
                 self.sheet = Some(sheet);
+                if programme && let Some(station) = self.shown().cloned() {
+                    return self.ask_shows(station);
+                }
             }
             Message::Close => self.sheet = None,
             Message::Type(Field::Name, text) => self.name = text.chars().take(library::NAME).collect(),
@@ -1044,6 +1126,7 @@ impl State {
                 match text.ok_or("unlesbar".into()).and_then(|text| self.library.restore(&text, today)) {
                     Ok(()) => {
                         self.changed = true;
+                        self.shows.inbox_due = 0;
                         self.index();
                         self.say(t.backup_done);
                     }

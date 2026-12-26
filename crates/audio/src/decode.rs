@@ -2,13 +2,16 @@
 use crate::CHANNELS;
 use rusty_aac::{AacDecoder, parse_adts};
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Mutex;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatReader, TrackType};
+use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
+pub use symphonia::core::io::MediaSource;
 use symphonia::core::io::{MediaSourceStream, ReadOnlySource};
+use symphonia::core::units::{Time, TimeBase};
 
 #[derive(Debug)]
 pub enum Fault {
@@ -63,7 +66,27 @@ impl Decoder {
                 return Ok(Decoder::Aac(Box::new(Aac { source, buffer: head, at: 0, decoder: AacDecoder::new() })));
             }
         }
-        Ok(Decoder::Other(Other::open(Box::new(io::Cursor::new(head).chain(source)))?))
+        let rest: Source = Box::new(io::Cursor::new(head).chain(source));
+        Ok(Decoder::Other(Other::open(Box::new(ReadOnlySource::new(Alone(Mutex::new(rest)))))?))
+    }
+
+    /// Eine Folge mit Anfang und Ende, in der man springen kann.
+    pub fn file(source: Box<dyn MediaSource>) -> Result<Self, Fault> {
+        let source = Bare::new(source).map_err(|_| Fault::Ended)?;
+        Ok(Decoder::Other(Other::open(Box::new(source))?))
+    }
+
+    /// Länge in Sekunden, sofern die Datei sie verrät.
+    pub fn duration(&self) -> Option<f64> {
+        let Decoder::Other(d) = self else { return None };
+        let track = d.format.tracks().iter().find(|t| t.id == d.track)?;
+        Some(d.base?.calc_duration(track.duration?)?.as_secs_f64())
+    }
+
+    /// Springt und nennt die Sekunde, an der es wirklich weitergeht.
+    pub fn seek(&mut self, seconds: f64) -> Result<f64, Fault> {
+        let Decoder::Other(d) = self else { return Err(Fault::Unsupported("Springen".into())) };
+        d.seek(seconds)
     }
 
     /// Ersetzt `out` durch den nächsten Abschnitt in Stereo und nennt seine Abtastrate.
@@ -162,29 +185,112 @@ impl Aac {
     }
 }
 
+/// Eine Datei ohne ihren ID3-Kopf. Darin stecken oft Bilder von mehreren Megabyte; Symphonia sucht den Ton aber nur im
+/// ersten, und herunterladen will sie auch niemand.
+struct Bare {
+    source: Box<dyn MediaSource>,
+    start: u64,
+}
+
+impl Bare {
+    fn new(mut source: Box<dyn MediaSource>) -> io::Result<Self> {
+        let mut start = 0;
+        if !source.is_seekable() {
+            return Ok(Bare { source, start });
+        }
+        // Manche Werkzeuge setzen einen zweiten Kopf hinter den ersten.
+        for _ in 0..4 {
+            let mut head = Vec::new();
+            (&mut source).take(10).read_to_end(&mut head)?;
+            let [b'I', b'D', b'3', _, _, flags, size @ ..] = &head[..] else { break };
+            let size = size.iter().fold(0, |sum, byte| sum << 7 | u64::from(byte & 0x7f));
+            // Das vierte Bit kündigt eine Wiederholung des Kopfs am Schluss an.
+            let next = start + 10 + size + if flags & 0x10 > 0 { 10 } else { 0 };
+            if head.len() < 10 || source.byte_len().is_some_and(|all| next >= all) {
+                break;
+            }
+            start = source.seek(SeekFrom::Start(next))?;
+        }
+        source.seek(SeekFrom::Start(start))?;
+        Ok(Bare { source, start })
+    }
+}
+
+impl Read for Bare {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.source.read(out)
+    }
+}
+
+impl Seek for Bare {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let to = if let SeekFrom::Start(at) = to { SeekFrom::Start(at + self.start) } else { to };
+        Ok(self.source.seek(to)?.saturating_sub(self.start))
+    }
+}
+
+impl MediaSource for Bare {
+    fn is_seekable(&self) -> bool {
+        self.source.is_seekable()
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.source.byte_len()? - self.start)
+    }
+}
+
+/// Das AAC aus MP4-Dateien liest derselbe Decoder wie das der Sender.
+enum Codec {
+    // Die Angaben braucht es nach jedem Sprung für einen frischen Decoder.
+    Aac(Box<AacDecoder>, Box<[u8]>),
+    Other(Box<dyn AudioDecoder>),
+}
+
+fn unsupported(e: Error) -> Fault {
+    match e {
+        Error::IoError(_) => Fault::Ended,
+        e => Fault::Unsupported(e.to_string()),
+    }
+}
+
+fn aac(setup: &[u8]) -> Result<Box<AacDecoder>, Fault> {
+    AacDecoder::with_config_bytes(setup).map(Box::new).map_err(|e| Fault::Unsupported(e.to_string()))
+}
+
 pub struct Other {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    codec: Codec,
+    base: Option<TimeBase>,
     track: u32,
     samples: Vec<f32>,
 }
 
 impl Other {
-    fn open(source: Source) -> Result<Self, Fault> {
-        let unsupported = |e: Error| match e {
-            Error::IoError(_) => Fault::Ended,
-            e => Fault::Unsupported(e.to_string()),
-        };
-        let stream = MediaSourceStream::new(Box::new(ReadOnlySource::new(Alone(Mutex::new(source)))), Default::default());
+    fn open(source: Box<dyn MediaSource>) -> Result<Self, Fault> {
+        let stream = MediaSourceStream::new(source, Default::default());
         let format = symphonia::default::get_probe()
             .probe(&Hint::new(), stream, Default::default(), Default::default())
             .map_err(unsupported)?;
         let track = format.default_track(TrackType::Audio).ok_or_else(|| Fault::Unsupported("keine Tonspur".into()))?;
-        let id = track.id;
+        let (id, base) = (track.id, track.time_base);
         let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| Fault::Unsupported("keine Angaben".into()))?;
-        let decoder =
-            symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(unsupported)?;
-        Ok(Other { format, decoder, track: id, samples: Vec::new() })
+        let codec = match &params.extra_data {
+            Some(setup) if params.codec == CODEC_ID_AAC => Codec::Aac(aac(setup)?, setup.clone()),
+            _ => Codec::Other(symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(unsupported)?),
+        };
+        Ok(Other { format, codec, base, track: id, samples: Vec::new() })
+    }
+
+    fn seek(&mut self, seconds: f64) -> Result<f64, Fault> {
+        let time = Time::try_from_secs_f64(seconds.max(0.0)).ok_or_else(|| Fault::Unsupported("Stelle".into()))?;
+        let to = SeekTo::Time { time, track_id: Some(self.track) };
+        // Genau hiesse bei MP3: alles davor lesen, also auch herunterladen.
+        let at = self.format.seek(SeekMode::Coarse, to).map_err(unsupported)?;
+        match &mut self.codec {
+            Codec::Aac(decoder, setup) => *decoder = aac(setup)?,
+            Codec::Other(decoder) => decoder.reset(),
+        }
+        Ok(self.base.and_then(|base| base.calc_time(at.actual_ts)).map_or(seconds, |time| time.as_secs_f64().max(0.0)))
     }
 
     fn next(&mut self, out: &mut Vec<f32>) -> Result<u32, Fault> {
@@ -194,7 +300,18 @@ impl Other {
             if packet.track_id != self.track {
                 continue;
             }
-            match self.decoder.decode(&packet) {
+            let decoder = match &mut self.codec {
+                Codec::Aac(decoder, _) => {
+                    let Ok(sound) = decoder.decode(&packet.data, None) else { continue };
+                    stereo(&sound.samples, sound.channels as usize, out);
+                    if !out.is_empty() && sound.sample_rate > 0 {
+                        return Ok(sound.sample_rate);
+                    }
+                    continue;
+                }
+                Codec::Other(decoder) => decoder,
+            };
+            match decoder.decode(&packet) {
                 Ok(sound) => {
                     let (rate, channels) = (sound.spec().rate(), sound.spec().channels().count());
                     sound.copy_to_vec_interleaved(&mut self.samples);
@@ -268,6 +385,32 @@ mod tests {
         let (rate, sound) = play(include_bytes!("../tests/data/ton440.mp3").to_vec());
         assert!(sound.len() as f32 / rate as f32 > 0.9);
         assert!((pitch(&sound[4000..20_000], rate) - 440.0).abs() < 8.0);
+    }
+
+    #[test]
+    fn files_can_be_searched_and_know_their_length() {
+        // Ein Titelbild von drei Megabyte vor dem Ton, wie es grosse Podcasts haben.
+        let plain = include_bytes!("../tests/data/folge.mp3");
+        let mut heavy = vec![b'I', b'D', b'3', 3, 0, 0, 1, 0x3f, 0, 0];
+        heavy.resize(10 + (1 << 21) + (0x3f << 14), 0xff);
+        heavy.extend_from_slice(plain);
+        for file in [&plain[..], include_bytes!("../tests/data/folge.m4a"), &heavy] {
+            let mut decoder = Decoder::file(Box::new(io::Cursor::new(file.to_vec()))).unwrap();
+            let duration = decoder.duration().unwrap();
+            assert!((duration - 12.0).abs() < 0.2, "{duration}");
+            // Der Ton wird alle vier Sekunden höher: 300, 600, 900 Hz.
+            for (to, tone) in [(9.0, 900.0), (1.0, 300.0), (5.0, 600.0)] {
+                let at = decoder.seek(to).unwrap();
+                assert!((at - to).abs() < 0.2, "{at} statt {to}");
+                let (mut sound, mut part, mut rate) = (Vec::new(), Vec::new(), 0);
+                while sound.len() < 60_000 {
+                    rate = decoder.next(&mut part).unwrap();
+                    sound.extend(part.iter().step_by(CHANNELS));
+                }
+                let heard = pitch(&sound[10_000..50_000], rate);
+                assert!((heard - tone).abs() < 12.0, "{heard} statt {tone}");
+            }
+        }
     }
 
     #[test]

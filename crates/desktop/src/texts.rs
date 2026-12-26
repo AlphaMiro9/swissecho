@@ -18,6 +18,8 @@ pub struct Texts {
     pub system: &'static str,
     pub damaged: &'static str,
     pub now_and_next: &'static str,
+    pub today: &'static str,
+    pub yesterday: &'static str,
     /// In der Reihenfolge von [`GENRES`].
     genres: [&'static str; 11],
 }
@@ -71,6 +73,8 @@ static DE: Texts = Texts {
     system: "Wie das System",
     damaged: "Deine gespeicherten Angaben waren unlesbar. Die alte Datei liegt noch daneben, eine Sicherung kannst du in den Einstellungen wiederherstellen.",
     now_and_next: "Sendung",
+    today: "Heute",
+    yesterday: "Gestern",
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Kultur", "Retro", "Hip-Hop & Soul", "Latin & World", "Volksmusik & Schlager", "Jazz & Blues", "Klassik", "Glaube",
     ],
@@ -91,6 +95,8 @@ static FR: Texts = Texts {
     system: "Comme le système",
     damaged: "Tes données enregistrées étaient illisibles. L’ancien fichier est conservé ; tu peux restaurer une sauvegarde dans les réglages.",
     now_and_next: "Émission",
+    today: "Aujourd’hui",
+    yesterday: "Hier",
     genres: [
         "Pop & Hits", "Électro", "Rock", "Info & Culture", "Rétro", "Hip-Hop & Soul", "Latino & Monde", "Folklore & Schlager", "Jazz & Blues", "Classique", "Foi",
     ],
@@ -111,6 +117,8 @@ static IT: Texts = Texts {
     system: "Come il sistema",
     damaged: "I tuoi dati salvati erano illeggibili. Il vecchio file è conservato; puoi ripristinare un backup nelle impostazioni.",
     now_and_next: "Programma",
+    today: "Oggi",
+    yesterday: "Ieri",
     genres: [
         "Pop & Hit", "Elettronica", "Rock", "Notizie & Cultura", "Retrò", "Hip-Hop & Soul", "Latina & Mondo", "Folclore & Schlager", "Jazz & Blues", "Classica", "Fede",
     ],
@@ -131,6 +139,8 @@ static RM: Texts = Texts {
     system: "Sco il sistem",
     damaged: "Tias datas memorisadas n’eran betg legiblas. La datoteca veglia è anc qua; ina copia da segirezza pos ti restaurar en ils parameters.",
     now_and_next: "Emissiun",
+    today: "Oz",
+    yesterday: "Ier",
     genres: [
         "Pop & Hits", "Electronica", "Rock", "Novitads & Cultura", "Retro", "Hip-Hop & Soul", "Latin & Mund", "Musica populara & Schlager", "Jazz & Blues", "Classica", "Cardientscha",
     ],
@@ -151,6 +161,8 @@ static EN: Texts = Texts {
     system: "Same as system",
     damaged: "Your saved data could not be read. The old file is kept next to it; you can restore a backup in the settings.",
     now_and_next: "Programme",
+    today: "Today",
+    yesterday: "Yesterday",
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Culture", "Retro", "Hip-Hop & Soul", "Latin & World", "Folk & Schlager", "Jazz & Blues", "Classical", "Faith",
     ],

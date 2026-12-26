@@ -9,6 +9,9 @@ use std::collections::HashSet;
 
 const HISTORY: usize = 100;
 const RECENT: usize = 12;
+const STARTED: usize = 20;
+/// So viele gehörte Folgen bleiben gemerkt; der Posteingang reicht nur dreissig Tage zurück.
+const SEEN: usize = 1000;
 /// Längster Name eines eigenen Senders.
 pub const NAME: usize = 80;
 /// Grösser ist keine Sicherung; mehr zu lesen füllte nur den Speicher.
@@ -61,6 +64,8 @@ pub struct Settings {
     pub personal: bool,
     pub tiles: bool,
     pub volume: f32,
+    /// Tempo der Podcasts in Prozent.
+    pub speed: u16,
 }
 
 impl Default for Settings {
@@ -80,6 +85,7 @@ impl Default for Settings {
             personal: true,
             tiles: true,
             volume: 1.0,
+            speed: 100,
         }
     }
 }
@@ -96,7 +102,8 @@ pub struct Played {
     pub title: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Eine Sendung oder ein Podcast, von dem es Folgen zum Nachhören gibt.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Show {
     pub id: String,
     #[serde(rename = "t")]
@@ -105,6 +112,30 @@ pub struct Show {
     pub lead: String,
     #[serde(rename = "i", default)]
     pub image: String,
+}
+
+/// Eine Folge mit allem, was es zum Weiterhören braucht. Zeiten in Millisekunden, 0 heisst unbekannt.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Started {
+    pub url: String,
+    pub title: String,
+    pub show: String,
+    pub show_id: String,
+    pub image: String,
+    pub duration: i64,
+    /// Wo es weitergeht; 0 heisst von vorn.
+    pub position: i64,
+}
+
+/// Eine Folge auf dem Gerät oder auf dem Weg dorthin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Download {
+    pub id: String,
+    pub entry: Started,
+    /// Name der Datei im Ordner der Podcasts.
+    pub file: String,
+    pub done: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +154,14 @@ pub struct Library {
     pub history: Vec<Played>,
     pub recent: Vec<String>,
     pub podcasts: Vec<Show>,
+    /// Zuletzt gehörte Folgen, die neuste zuerst.
+    pub started: Vec<Started>,
+    /// Folgen, die schon einmal liefen oder weggeräumt wurden, gelten nicht mehr als neu.
+    pub seen: Vec<String>,
+    /// Aus dem Posteingang weggeräumt.
+    pub cleared: Vec<String>,
+    /// Die neuste zuerst.
+    pub downloads: Vec<Download>,
 }
 
 /// Gleiche Kennung wie auf Android, damit Favoriten eigener Sender eine Sicherung überstehen.
@@ -157,6 +196,15 @@ pub fn song_of<'a>(station: &str, title: &'a str) -> Option<&'a str> {
         named && ["ch", "com", "fm", "net", "org", "radio"].contains(&end.as_str())
     });
     (clean.chars().count() >= 3 && small != station.to_lowercase() && !promo && !site).then_some(clean)
+}
+
+/// Hängt an und vergisst das Älteste.
+fn mark(list: &mut Vec<String>, key: &str) {
+    if !list.iter().any(|known| known == key) {
+        list.push(key.into());
+        let old = list.len().saturating_sub(SEEN);
+        list.drain(..old);
+    }
 }
 
 impl Library {
@@ -205,6 +253,75 @@ impl Library {
         self.recent.retain(|known| known != id);
         self.recent.insert(0, id.into());
         self.recent.truncate(RECENT);
+    }
+
+    pub fn follows(&self, show: &str) -> bool {
+        self.podcasts.iter().any(|p| p.id == show)
+    }
+
+    pub fn toggle_follow(&mut self, show: Show) {
+        if self.follows(&show.id) {
+            self.podcasts.retain(|p| p.id != show.id);
+        } else {
+            self.podcasts.insert(0, show);
+        }
+    }
+
+    pub fn mark_seen(&mut self, key: &str) {
+        mark(&mut self.seen, key);
+    }
+
+    pub fn clear_away(&mut self, key: &str) {
+        mark(&mut self.cleared, key);
+        self.mark_seen(key);
+    }
+
+    /// Merkt sich eine begonnene Folge und nennt, wo sie weitergeht.
+    pub fn start(&mut self, mut entry: Started) -> i64 {
+        // Ohne Längenangabe des Feeds bleibt eine früher gemessene stehen.
+        if let Some(at) = self.started.iter().position(|s| s.url == entry.url) {
+            let known = self.started.remove(at);
+            entry.duration = if entry.duration > 0 { entry.duration } else { known.duration };
+            entry.position = known.position;
+            if entry.show_id.is_empty() {
+                entry.show_id = known.show_id;
+            }
+        }
+        self.mark_seen(&entry.url);
+        let position = entry.position;
+        self.started.insert(0, entry);
+        // Was auf dem Gerät liegt, behält seine Stelle.
+        let mut count = 0;
+        let downloads = &self.downloads;
+        self.started.retain(|s| {
+            count += 1;
+            count <= STARTED || downloads.iter().any(|d| d.entry.url == s.url)
+        });
+        position
+    }
+
+    /// Wo eine Folge weitergeht; kaum begonnene und fast fertig gehörte beginnen wieder von vorn.
+    pub fn remember_position(&mut self, url: &str, position: i64, duration: i64) {
+        let Some(entry) = self.started.iter_mut().find(|s| s.url == url) else { return };
+        if duration > 0 {
+            entry.duration = duration;
+        }
+        entry.position = if position < 10_000 || duration > 0 && position > duration - 20_000 { 0 } else { position };
+    }
+
+    pub fn position(&self, url: &str) -> i64 {
+        self.started.iter().find(|s| s.url == url).map_or(0, |s| s.position)
+    }
+
+    /// Nimmt eine Folge aus «Weiterhören» und vergisst die Stelle.
+    pub fn forget_started(&mut self, url: &str) {
+        self.started.retain(|s| s.url != url);
+        self.mark_seen(url);
+    }
+
+    /// Manche Folgen nennen ihre Adresse erst später, darum gilt auch die Kennung.
+    pub fn download(&self, id: &str, url: &str) -> Option<&Download> {
+        self.downloads.iter().find(|d| d.id == id || !url.is_empty() && d.entry.url == url)
     }
 
     pub fn own_stations(&self) -> Vec<Station> {
@@ -434,6 +551,30 @@ mod tests {
         library.toggle_favorite(&id);
         library.clear_own();
         assert_eq!(0, library.favorites().count());
+    }
+
+    #[test]
+    fn episodes_continue_where_they_stopped() {
+        let mut library = Library::default();
+        let entry = |url: &str, duration| Started { url: url.into(), duration, ..Default::default() };
+        assert_eq!(0, library.start(entry("a", 0)));
+        library.remember_position("a", 600_000, 3_600_000);
+        assert_eq!((600_000, 3_600_000), (library.start(entry("a", 0)), library.started[0].duration));
+        for (position, kept) in [(9_000, 0), (3_590_000, 0), (30_000, 30_000)] {
+            library.remember_position("a", position, 3_600_000);
+            assert_eq!(kept, library.position("a"));
+        }
+        library.downloads.push(Download { id: "a".into(), entry: entry("a", 0), file: "a".into(), done: true });
+        for i in 0..30 {
+            library.start(entry(&i.to_string(), 0));
+        }
+        assert_eq!((21, 30_000), (library.started.len(), library.position("a")));
+        library.forget_started("a");
+        assert_eq!(0, library.position("a"));
+        (0..2000).for_each(|i| library.clear_away(&i.to_string()));
+        assert_eq!((SEEN, SEEN, "1999"), (library.seen.len(), library.cleared.len(), library.seen.last().unwrap().as_str()));
+        // Nichts davon steht in der Sicherung.
+        assert!(!library.backup().contains("1999"));
     }
 
     #[test]

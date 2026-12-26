@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import ch.swissecho.playback.CLIP
 import ch.swissecho.visuals.mark
 import java.io.File
+import java.security.MessageDigest
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,6 +24,10 @@ import uniffi.swissecho.Moment
 import uniffi.swissecho.Region
 import uniffi.swissecho.Station
 import uniffi.swissecho.Wish
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 
 open class App : Application() {
     val settings by lazy { Settings(this) }
@@ -37,6 +42,18 @@ open class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (unlocked) return warm()
+        // Vor dem ersten Entsperren läuft hier höchstens der Wecker; alles andere ist noch verschlüsselt.
+        val unlocking = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                unregisterReceiver(this)
+                warm()
+            }
+        }
+        ContextCompat.registerReceiver(this, unlocking, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun warm() {
         Podcasts.remember(this)
         // Der Katalog braucht einen Moment; bis die Oberfläche steht, ist er meist schon da.
         thread(name = "Katalog") { repository }
@@ -55,6 +72,9 @@ data class Played(val time: Long, val station: String, val title: String)
 private const val HISTORY = 100
 private const val RECENT = 12
 private const val SEEN = 300
+
+/** Längster Suchtext. */
+private const val QUERY = 100
 
 /** Senderkatalog aus dem Rust-Kern, eigene Sender, Favoriten und Icons. */
 class Repository(private val context: Context, private val settings: Settings, private val learning: Learning) {
@@ -94,7 +114,7 @@ class Repository(private val context: Context, private val settings: Settings, p
     }
 
     /** Heutige Kennung eines Senders, der früher unter einer anderen geführt wurde. */
-    private fun canonical(id: String) = byId[id]?.id ?: id
+    private fun canonical(id: String) = station(id)?.id ?: id
 
     /** Stellt Gespeichertes auf die heutigen Kennungen um. */
     private fun adopt() {
@@ -260,7 +280,7 @@ class Repository(private val context: Context, private val settings: Settings, p
             .filter { s -> listOf("itunes:", "https://", "http://").any(s.id::startsWith) }
         storeOwn((own + stations).distinctBy { it.id })
         storePodcasts((podcasts + shows).distinctBy { it.id })
-        arrange(groups + sorted)
+        arrange((groups + sorted).map { g -> g.copy(ids = g.ids.map(::canonical).distinct()) })
         saved = (saved + titles).distinctBy { it.title }.sortedByDescending { it.time }
         prefs.edit().putString("saved", titlesJson(saved).toString()).apply()
         settings.genres = genres
@@ -295,9 +315,11 @@ class Repository(private val context: Context, private val settings: Settings, p
     /** Weckt, wenn weder ein Wecksender gewählt noch je einer gehört wurde: der erste Favorit. */
     val wakeStation: Station? get() = favorites.firstNotNullOfOrNull(::station)
 
-    fun station(id: String): Station? = byId[id] ?: own.firstOrNull { it.id == id }
+    fun station(id: String): Station? = byId[id] ?: own.firstOrNull { it.id == id || id in it.aliases }
 
-    fun search(query: String, region: Region?, genre: String?, canton: String?): List<Station> {
+    fun search(text: String, region: Region?, genre: String?, canton: String?): List<Station> {
+        // Der Text kann von einer anderen App kommen; kein Sendername ist so lang.
+        val query = text.take(QUERY)
         val mine = if (region == null && genre == null && canton == null) {
             own.filter { it.name.contains(query.trim(), ignoreCase = true) }
         } else {
@@ -376,12 +398,17 @@ class Repository(private val context: Context, private val settings: Settings, p
     }
 
     fun customStation(name: String, url: String) = Station(
-        id = "custom-" + url.hashCode().toUInt().toString(16),
+        id = "custom-" + digest(url),
         name = name, url = url, homepage = "", genres = emptyList(), region = Region.OTHER,
         canton = "", codec = "", bitrate = 0u, hls = url.substringBefore('?').endsWith(".m3u8"),
         lat = null, lon = null, logo = "", low = "", channel = "", feeds = emptyList(),
-        alternates = emptyList(), aliases = emptyList(),
+        alternates = emptyList(),
+        // Bis Version 0.9.1 war die Kennung so kurz, dass zwei Adressen dieselbe bekommen konnten.
+        aliases = listOf("custom-" + url.hashCode().toUInt().toString(16)),
     )
+
+    private fun digest(text: String) =
+        MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).take(10).joinToString("") { "%02x".format(it) }
 
     fun saveOwn(station: Station) = storeOwn(own.filter { it.id != station.id } + station)
 

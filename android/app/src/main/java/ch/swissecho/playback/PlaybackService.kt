@@ -1,5 +1,7 @@
 package ch.swissecho.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -13,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
@@ -35,6 +38,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -447,7 +451,7 @@ class PlaybackService : MediaLibraryService() {
     private fun use(player: Player, address: String) {
         val station = station(player) ?: return
         if (player.currentMediaItem?.localConfiguration?.uri.toString() == address) return
-        Log.i("SwissEcho", "Andere Adresse für ${station.name}")
+        Log.i("SwissEcho", "Andere Adresse")
         swapping = true
         timeshift.close()
         shift = 0.0
@@ -566,6 +570,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action?.startsWith("ch.swissecho.") == true && !ownCommand(intent)) {
+            refuse(startId)
+            return START_NOT_STICKY
+        }
         val player = session?.player
         if (player != null) {
             when (intent?.action) {
@@ -608,6 +616,25 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** Android beendet die App, wenn ein gestarteter Dienst sich nicht meldet; auch ein abgewiesener muss es darum kurz tun. */
+    private fun refuse(startId: Int) {
+        val id = DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID
+        val manager = getSystemService(NotificationManager::class.java)
+        val current = manager.activeNotifications.firstOrNull { it.id == id }?.notification
+        if (current != null) {
+            runCatching { startForeground(id, current) }
+            if (session?.player?.isPlaying != true) stopForeground(STOP_FOREGROUND_DETACH)
+            return
+        }
+        val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+        manager.createNotificationChannel(
+            NotificationChannel(channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID), NotificationManager.IMPORTANCE_LOW),
+        )
+        runCatching { startForeground(id, NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_play).build()) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     /** Auf welchem Chromecast es spielt. */
@@ -913,6 +940,7 @@ class PlaybackService : MediaLibraryService() {
 
     private inner class Callback : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            if (!familiar(this@PlaybackService, controller)) return MediaSession.ConnectionResult.reject()
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(COMMAND_SLEEP, Bundle.EMPTY))
                 .add(SessionCommand(COMMAND_EQUALIZER, Bundle.EMPTY))

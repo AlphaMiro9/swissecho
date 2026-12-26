@@ -209,8 +209,13 @@ class Timeshift(private val file: File, private val http: DataSource.Factory, pr
         val interval = source.responseHeaders.entries.firstOrNull { it.key.equals("icy-metaint", ignoreCase = true) }
             ?.value?.firstOrNull()?.trim()?.toIntOrNull()?.takeIf { it > 0 }
         // Manche Server schicken weit schneller, als man hört. Ihre Angabe in kbit/s begrenzt das Tempo.
-        val pace = source.responseHeaders.entries.firstOrNull { it.key.equals("icy-br", ignoreCase = true) }
-            ?.value?.firstOrNull()?.substringBefore(',')?.trim()?.toIntOrNull()?.takeIf { it in 16..5000 }?.let { it * 125 * 1.25 }
+        val named = source.responseHeaders.entries.firstOrNull { it.key.equals("icy-br", ignoreCase = true) }
+            ?.value?.firstOrNull()?.substringBefore(',')?.trim()?.toIntOrNull()?.takeIf { it in 16..5000 }
+        // Ohne Angabe gilt, was MP3 und AAC höchstens brauchen; verlustfreie Sender brauchen mehr.
+        val lossy = source.responseHeaders.entries.any { (key, value) ->
+            key.equals("content-type", ignoreCase = true) && value.any { v -> listOf("mpeg", "aac", "mp3").any { v.contains(it, ignoreCase = true) } }
+        }
+        val pace = (named ?: if (lossy) 512 else 2000) * 125 * 1.25
         val (since, base) = synchronized(lock) { SystemClock.elapsedRealtime() to f.tail }
         val buffer = ByteArray(8192)
         var left = interval ?: Int.MAX_VALUE
@@ -254,7 +259,7 @@ class Timeshift(private val file: File, private val http: DataSource.Factory, pr
                 if (f.mark.first == 0L && now - f.started > 6000) f.mark = now to f.tail
                 lock.notifyAll()
                 // Warten bremst den Server; was der Player bald braucht, kommt trotzdem sofort.
-                while (pace != null && !f.closed && !f.paused && f.tail - f.cursor > AHEAD &&
+                while (!f.closed && !f.paused && f.tail - f.cursor > AHEAD &&
                     f.tail - base > AHEAD + (SystemClock.elapsedRealtime() - since) / 1000.0 * pace
                 ) lock.wait(250)
             }

@@ -5,11 +5,14 @@ import android.content.ContentValues
 import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Binder
 import android.os.ParcelFileDescriptor
+import ch.swissecho.playback.familiar
 import uniffi.swissecho.Station
 import java.io.FileNotFoundException
 
 /** Reicht Sender-Icons an Benachrichtigung und Android Auto weiter. Nur lesend, nur eigene Icons. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LogoProvider : ContentProvider() {
     override fun onCreate() = true
     override fun getType(uri: Uri) = "image/png"
@@ -18,6 +21,8 @@ class LogoProvider : ContentProvider() {
         val name = uri.lastPathSegment.orEmpty()
         if (mode != "r" || !NAME.matches(name)) throw FileNotFoundException(name)
         val context = requireNotNull(context)
+        // Sonst liesse sich erfragen, welche eigenen Sender jemand hinzugefügt hat.
+        if (name.startsWith("custom-") && !familiar(context, callingPackage.orEmpty(), Binder.getCallingUid())) throw FileNotFoundException(name)
         runCatching { return context.assets.openFd("logos/$name") }
         val station = context.repository.station(name.removeSuffix(".png")) ?: throw FileNotFoundException(name)
         val pipe = openPipeHelper(uri, "image/png", null, context.repository.loadLogo(station)) { out, _, _, _, bitmap ->

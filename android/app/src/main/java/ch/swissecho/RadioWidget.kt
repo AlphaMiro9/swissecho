@@ -11,7 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import ch.swissecho.playback.ACTION_NEXT
 import ch.swissecho.playback.ACTION_TOGGLE
 import ch.swissecho.playback.EXTRA_STATION
-import ch.swissecho.playback.PlaybackService
+import ch.swissecho.playback.command
 import uniffi.swissecho.Station
 
 /** Homescreen-Widget: Sender, Abspielen/Pause, nächster Sender. */
@@ -61,13 +61,13 @@ class RadioWidget : AppWidgetProvider() {
                 PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
             )
             // Pausieren läuft über einen bereits laufenden Dienst; Starten braucht den Vordergrunddienst.
-            views.setOnClickPendingIntent(R.id.widget_play, command(context, ACTION_TOGGLE, foreground = !playing, station?.id))
-            views.setOnClickPendingIntent(R.id.widget_next, command(context, ACTION_NEXT, foreground = true))
+            views.setOnClickPendingIntent(R.id.widget_play, press(context, ACTION_TOGGLE, foreground = !playing, station?.id))
+            views.setOnClickPendingIntent(R.id.widget_next, press(context, ACTION_NEXT, foreground = true))
             return views
         }
 
-        private fun command(context: Context, action: String, foreground: Boolean, station: String? = null): PendingIntent {
-            val intent = Intent(context, PlaybackService::class.java).setAction(action).putExtra(EXTRA_STATION, station)
+        private fun press(context: Context, action: String, foreground: Boolean, station: String? = null): PendingIntent {
+            val intent = command(context, action).putExtra(EXTRA_STATION, station)
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             return if (foreground) {
                 PendingIntent.getForegroundService(context, 3, intent, flags)

@@ -146,6 +146,7 @@
     <string name="snooze">Posponi</string>
     <string name="alarm_stop">Spegni</string>
     <string name="alarm_rings">Buongiorno! La tua stazione suona.</string>
+    <string name="alarm_rings_locked">Buongiorno!</string>
     <string name="alarm_snoozing">Posticipata alle %1$s</string>
     <string name="alarm_once">Suona una volta</string>
     <string name="favorite_remove">Rimuovi dai preferiti</string>

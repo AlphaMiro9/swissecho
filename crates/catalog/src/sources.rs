@@ -4,7 +4,12 @@ use std::error::Error;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use swissecho_core::{search::fold, Region, Station};
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::Agent;
+use std::net::IpAddr;
 
 const USER_AGENT: &str = "SwissEcho-Catalog/0.1";
 const HOSTS: [&str; 3] = ["all.api.radio-browser.info", "de1.api.radio-browser.info", "fi1.api.radio-browser.info"];
@@ -43,11 +48,37 @@ struct Raw {
 }
 
 pub(crate) fn agent(seconds: u64) -> Agent {
-    Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .user_agent(USER_AGENT)
-        .build()
-        .into()
+    let config = Agent::config_builder().timeout_global(Some(Duration::from_secs(seconds))).user_agent(USER_AGENT).build();
+    Agent::with_parts(config, DefaultConnector::default(), PublicOnly::default())
+}
+
+/// Die Adressen im Verzeichnis trägt irgendwer ein. Sie sollen nicht ins eigene Netz zeigen, auch nicht über einen
+/// Namen oder eine Weiterleitung; geprüft wird darum erst, wohin wirklich verbunden wird.
+#[derive(Debug, Default)]
+struct PublicOnly(DefaultResolver);
+
+impl Resolver for PublicOnly {
+    fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let found = self.0.resolve(uri, config, timeout)?;
+        let mut kept = self.empty();
+        found.iter().filter(|a| public(a.ip())).for_each(|a| kept.push(*a));
+        if kept.is_empty() { Err(ureq::Error::HostNotFound) } else { Ok(kept) }
+    }
+}
+
+fn public(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let [a, b, ..] = ip.octets();
+            let shared = a == 100 && (64..128).contains(&b);
+            !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || a == 0 || a >= 224 || shared)
+        }
+        IpAddr::V6(ip) => {
+            let first = ip.segments()[0];
+            let (local, link) = (first & 0xfe00 == 0xfc00, first & 0xffc0 == 0xfe80);
+            !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || local || link)
+        }
+    }
 }
 
 fn query(path: &str) -> Result<Vec<Raw>, Box<dyn Error>> {
@@ -415,6 +446,22 @@ mod tests {
     fn rapperswil_is_not_rap() {
         assert!(genres(&[], "Radio Rapperswil").is_empty());
         assert_eq!(genres(&["rap".into()], "X"), ["Hip-Hop & Soul"]);
+    }
+
+    #[test]
+    fn the_own_network_stays_out_of_reach() {
+        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"] {
+            assert!(!public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["1.1.1.1", "146.159.7.1", "2a00:1450::1"] {
+            assert!(public(ip.parse().unwrap()), "{ip}");
+        }
+        // Ein laufender Server auf diesem Rechner ist trotzdem nicht erreichbar.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "localhost"] {
+            assert!(matches!(agent(2).get(format!("http://{host}:{port}/")).call(), Err(ureq::Error::HostNotFound)));
+        }
     }
 
     #[test]

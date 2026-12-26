@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -166,15 +165,7 @@ fun SwissEchoApp(player: PlayerViewModel) {
         val sheet = remember { SeekableTransitionState(player.expanded) }
         LaunchedEffect(player.expanded) { sheet.animateTo(player.expanded) }
         val transition = rememberTransition(sheet, label = "player")
-        PredictiveBackHandler(settings.onboarded && player.expanded) { events ->
-            try {
-                events.collect { sheet.seekTo(it.progress * 0.6f, targetState = false) }
-                player.expanded = false
-            } catch (e: CancellationException) {
-                scope.launch { sheet.animateTo(true) }
-                throw e
-            }
-        }
+        BackPreview(sheet, settings.onboarded && player.expanded, false) { player.expanded = false }
         val scene = when {
             !settings.onboarded -> Scene.SETUP
             sheet.targetState -> Scene.PLAYER
@@ -287,7 +278,7 @@ private fun Tabs(
     }
     val holder = rememberSaveableStateHolder()
     var back by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(tab != 0) { events ->
+    PredictiveBackHandler(tab != 0 && tab != SETTINGS) { events ->
         try {
             events.collect { back = it.progress }
             onTab(0)
@@ -348,15 +339,15 @@ private fun Tabs(
                         }
                     }
                 }
-                AnimatedContent(
-                    tab == SETTINGS,
+                // Die Einstellungen liegen über der Startseite; die Zurück-Geste schiebt sie weg.
+                BackPages(
+                    tab == SETTINGS, false, { if (it) 1 else 0 }, { onTab(0) },
                     modifier = Modifier.graphicsLayer {
                         scaleX = 1f - 0.1f * shrink
                         scaleY = scaleX
                         alpha = 1f - 0.3f * shrink
                     },
-                    transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.94f)) togetherWith fadeOut() },
-                    label = "tab",
+                    enter = fadeIn() + scaleIn(initialScale = 0.94f),
                 ) { shown ->
                     if (shown) page(SETTINGS) else HorizontalPager(pager, Modifier.fillMaxSize().testTag("tabs")) { page(it) }
                 }

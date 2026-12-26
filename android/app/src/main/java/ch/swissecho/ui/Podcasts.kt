@@ -10,7 +10,6 @@ import kotlinx.coroutines.CoroutineScope
 import android.content.Context
 import android.text.format.DateUtils
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
@@ -101,6 +100,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ch.swissecho.Download
 import ch.swissecho.Episode
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.Podcasts
@@ -145,14 +145,13 @@ private class Covers(val shared: SharedTransitionScope, val visible: AnimatedVis
 @Composable
 fun PodcastsScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, modifier: Modifier) {
     var path by rememberSaveable(stateSaver = PATH) { mutableStateOf(listOf(Place())) }
-    BackHandler(path.size > 1) { path = path.dropLast(1) }
     val holder = rememberSaveableStateHolder()
     fun open(place: Place) {
         path = path + place
     }
     val back = { path = path.dropLast(1) }
     SharedTransitionLayout(modifier) {
-        AnimatedContent(path, transitionSpec = { fadeIn() togetherWith fadeOut() }, contentKey = { it.size to it.last() }, label = "podcasts") { shown ->
+        BackPages(path, path.dropLast(1).ifEmpty { path }, { it.size }, back) { shown ->
             val covers = remember(this) { Covers(this@SharedTransitionLayout, this) }
             val place = shown.last()
             holder.SaveableStateProvider("${shown.size} ${place.topic} ${place.show?.id} ${place.from}") {
@@ -212,11 +211,7 @@ private fun Overview(
             Heading(stringResource(R.string.downloads))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(downloads.all, key = { it.job }) { d ->
-                    val label = stringResource(if (d.done) R.string.download_delete else R.string.download_cancel)
-                    EpisodeCard(d.entry, label, { downloads.remove(d) }, { play(d.entry) }, Modifier.animateItem()) {
-                        if (d.done) Progress(remember(player.clip) { repository.position(CLIP + d.entry.url) }, d.entry.duration)
-                        else LinearProgressIndicator({ downloads.progress[d.job] ?: 0f }, Modifier.padding(top = 10.dp).fillMaxWidth())
-                    }
+                    DownloadCard(d, player, repository, Modifier.animateItem())
                 }
             }
         }
@@ -276,6 +271,18 @@ private fun Overview(
                 Shelf(shows.take(15), topic.name, covers, topic.ranked, onShow)
             }
         }
+    }
+}
+
+/** Eine geladene Folge oder eine auf dem Weg aufs Gerät, für die Podcasts und die Favoriten. */
+@Composable
+fun DownloadCard(d: Download, player: PlayerViewModel, repository: Repository, modifier: Modifier) {
+    val downloads = LocalContext.current.downloads
+    val label = stringResource(if (d.done) R.string.download_delete else R.string.download_cancel)
+    val play = with(d.entry) { { player.playClip(url, title, show, image, duration, showId) } }
+    EpisodeCard(d.entry, label, { downloads.remove(d) }, play, modifier) {
+        if (d.done) Progress(remember(player.clip) { repository.position(CLIP + d.entry.url) }, d.entry.duration)
+        else LinearProgressIndicator({ downloads.progress[d.job] ?: 0f }, Modifier.padding(top = 10.dp).fillMaxWidth())
     }
 }
 

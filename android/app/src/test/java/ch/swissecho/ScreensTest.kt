@@ -86,6 +86,18 @@ open class ScreensTest {
     }
 
     private fun text(id: Int) = rule.activity.getString(id)
+    /** Hält die Zurück-Geste kurz vor dem Loslassen an; danach bricht sie ab. */
+    private fun shotOfBack(name: String) {
+        val dispatcher = rule.activity.onBackPressedDispatcher
+        fun event(progress: Float) = androidx.activity.BackEventCompat(progress * 400, 900f, progress, androidx.activity.BackEventCompat.EDGE_LEFT)
+        rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event(0f)) }
+        rule.waitForIdle()
+        rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event(0.6f)) }
+        shot(name)
+        rule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        rule.waitForIdle()
+    }
+
     private fun tab(id: Int) = rule.onNodeWithContentDescription(text(id)).performClick()
 
     @Test
@@ -99,6 +111,13 @@ open class ScreensTest {
         shot("01-favoriten-leer")
         rule.runOnUiThread { r.suggested().take(7).forEach { r.toggleFavorite(it.id) } }
         shot("02-favoriten")
+        val downloads = rule.activity.downloads
+        rule.runOnUiThread {
+            for (i in 1..2) downloads.start("f$i", Started("https://a/f$i.mp3", "Folge $i mit einem Titel über zwei Zeilen Text, der gekürzt wird", "Echo der Zeit", "", 1_500_000))
+        }
+        rule.onNode(hasScrollToNodeAction() and !androidx.compose.ui.test.hasTestTag("tabs")).performScrollToNode(hasText(text(R.string.recordings)))
+        shot("02-favoriten-geladen")
+        rule.runOnUiThread { downloads.all.forEach(downloads::remove) }
         val kept = r.groups
         rule.runOnUiThread { r.arrange(listOf(Group("", r.all.take(4).map { it.id }), Group("Morgen", emptyList()), Group("Musik", r.all.drop(4).take(2).map { it.id }))) }
         shot("02-favoriten-gruppen")
@@ -125,6 +144,7 @@ open class ScreensTest {
             Thread.sleep(500)
             shot("05-karte-$name")
         }
+        shotOfBack("05-karte-zurueck")
         rule.onNodeWithContentDescription(text(R.string.back)).performClick()
         FakeFeeds().use { feeds ->
             rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow) }
@@ -141,6 +161,7 @@ open class ScreensTest {
             rule.onAllNodesWithText("Alpenfunk").onFirst().performClick()
             Thread.sleep(500)
             shot("17-podcast-abonniert")
+            shotOfBack("17-podcast-zurueck")
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); feeds.shows.forEach(r::toggleFollow) }
             rule.waitForIdle()
         }
@@ -168,8 +189,9 @@ open class ScreensTest {
         rule.onNodeWithText(text(R.string.quality)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.section_catalog)).performScrollTo()
         shot("07-einstellungen-offen")
-        rule.onNodeWithText(text(R.string.run_setup)).performScrollTo()
+        rule.onNodeWithText(text(R.string.map_credit), substring = true).performScrollTo()
         shot("08-einstellungen-ende")
+        shotOfBack("08-einstellungen-zurueck")
         tab(R.string.home)
         rule.runOnUiThread {
             val learning = rule.activity.learning

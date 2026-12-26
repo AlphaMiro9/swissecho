@@ -29,7 +29,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Neue Senderliste, höchstens einmal täglich, nach einem Fehlschlag nach einer Stunde wieder; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
 | Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast |
 
-Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst.
+Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst. Der Eintrag «SwissEcho auf GitHub» in den Einstellungen öffnet nur unsere Seite dort.
 
 ## Berechtigungen
 

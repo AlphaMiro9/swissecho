@@ -19,7 +19,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import ch.swissecho.ui.shortName
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -254,7 +256,16 @@ fun SwissMap(
         query = ""
         flyTo(Offset(WIDTH, HEIGHT) / 2f, 1f)
     }
-    BackHandler(searching, ::leave)
+    var back by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(searching) { events ->
+        try {
+            events.collect { back = it.progress }
+            leave()
+        } finally {
+            back = 0f
+        }
+    }
+    val fading by animateFloatAsState(back, label = "back")
     LaunchedEffect(found) {
         // Zu den Treffern fliegen, aber nur so nah, dass man noch erkennt, wo sie liegen.
         if (found == null || dots.isEmpty() || fit <= 0) return@LaunchedEffect
@@ -358,7 +369,9 @@ fun SwissMap(
                 drawCircle(colors.tertiary, (6 + 3 * f.beat) * density, at)
             }
         }
-        if (searching) MapSearch(query, { query = it }, found, ::leave) { s ->
+        // Die Suche weicht mit dem Finger nach oben, die Karte darunter kommt frei.
+        val away = Modifier.graphicsLayer { translationY = -fading * 48.dp.toPx(); alpha = 1f - 0.7f * fading }
+        if (searching) MapSearch(query, { query = it }, found, ::leave, away) { s ->
             manager.clearFocus()
             dots.firstOrNull { it.station.id == s.id }?.let { flyTo(it.at, 6f) }
             onPick(s)
@@ -407,7 +420,7 @@ internal fun frameOf(points: List<Offset>): Pair<Offset, Float> {
 
 /** Suchfeld über der Karte und darunter die Treffer als schmale Reihe; manche Sender haben keinen Ort. */
 @Composable
-private fun MapSearch(query: String, onQuery: (String) -> Unit, found: List<Station>?, onClose: () -> Unit, onPick: (Station) -> Unit) {
+private fun MapSearch(query: String, onQuery: (String) -> Unit, found: List<Station>?, onClose: () -> Unit, modifier: Modifier, onPick: (Station) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val manager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
@@ -416,7 +429,7 @@ private fun MapSearch(query: String, onQuery: (String) -> Unit, found: List<Stat
         if (!arrived) focus.requestFocus()
         arrived = true
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextField(
             query, onQuery, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).focusRequester(focus),
             placeholder = { Text(stringResource(R.string.search)) }, singleLine = true, shape = CircleShape,

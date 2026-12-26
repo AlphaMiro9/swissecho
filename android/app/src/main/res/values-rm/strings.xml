@@ -61,6 +61,8 @@
     <string name="remove_custom">Allontanar mes emetturs (%1$d)</string>
     <string name="about">Davart SwissEcho</string>
     <string name="about_text">Versiun %1$s · Datas da radio-browser.info, cumparegliadas cun DAB-Swiss.</string>
+    <string name="github">SwissEcho sin GitHub</string>
+    <string name="github_text">Il code è avert. Là pos ti era proponer ideas ed annunziar errurs.</string>
     <string name="run_setup">Repeter l\'endrizzament</string>
     <string name="home">Partenza</string>
     <string name="good_morning">Bun di</string>

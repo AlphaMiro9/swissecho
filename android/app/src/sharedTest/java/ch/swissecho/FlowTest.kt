@@ -1,11 +1,13 @@
 package ch.swissecho
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import android.content.Context
+import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -256,6 +258,51 @@ class FlowTest {
         assertEquals(before + 1, r.ownCount)
         assertEquals("https://nord.example.org/live", r.all.first { it.name == "Radio Nord" }.url)
         rule.runOnUiThread { r.clearOwn() }
+    }
+
+    /** Die Zurück-Geste zeigt schon beim Wischen, wohin sie führt; abgebrochen bleibt alles, wie es war. */
+    private fun backPreviews(leaving: SemanticsMatcher, coming: SemanticsMatcher) {
+        fun shown(what: SemanticsMatcher) = rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+        fun back(action: androidx.activity.OnBackPressedDispatcher.() -> Unit) = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.action() }
+        fun swipe() {
+            back { dispatchOnBackStarted(BackEventCompat(0f, 500f, 0f, BackEventCompat.EDGE_LEFT)) }
+            rule.waitForIdle()
+            back { dispatchOnBackProgressed(BackEventCompat(200f, 500f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+            rule.waitUntil(5000) { shown(leaving) && shown(coming) }
+        }
+        rule.waitUntil(5000) { shown(leaving) && !shown(coming) }
+        swipe()
+        back { dispatchOnBackCancelled() }
+        rule.waitUntil(5000) { shown(leaving) && !shown(coming) }
+        swipe()
+        back { onBackPressed() }
+        rule.waitUntil(5000) { !shown(leaving) && shown(coming) }
+    }
+
+    @Test
+    fun backGesturePreviewsPodcastsAndSettings() {
+        rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+        backPreviews(hasText(text(R.string.section_playback)), hasTestTag("home"))
+        rule.onNodeWithContentDescription(text(R.string.podcasts_tab)).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("podcasts").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription(text(R.string.podcasts_search)).performClick()
+        backPreviews(hasSetTextAction(), hasTestTag("podcasts"))
+    }
+
+    /** Geladene Folgen stehen auch bei den Favoriten und verschwinden dort mit dem Löschen. */
+    @Test
+    fun downloadsLiveInFavorites() = java.net.ServerSocket(0).use { silent ->
+        // Antwortet nie: So bleibt die Folge unterwegs, statt auf dem Gerät gleich zu scheitern.
+        val title = "Folge für unterwegs"
+        val url = "http://127.0.0.1:${silent.localPort}/unterwegs.mp3"
+        rule.runOnUiThread { context.downloads.start(url, Started(url, title, "Testpodcast", "", 1_500_000)) }
+        rule.onNodeWithContentDescription(text(R.string.favorites)).performClick()
+        rule.onNode(hasScrollToNodeAction() and !hasTestTag("tabs")).performScrollToNode(hasText(title))
+        rule.onNodeWithText(text(R.string.downloads)).assertExists()
+        rule.onNodeWithText(title).performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.onNodeWithText(text(R.string.download_cancel)).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText(text(R.string.downloads)).fetchSemanticsNodes().isEmpty() }
+        assertEquals(null, context.downloads.find(url, url))
     }
 
     @Test

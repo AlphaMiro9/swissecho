@@ -61,6 +61,8 @@
     <string name="remove_custom">Remove own stations (%1$d)</string>
     <string name="about">About SwissEcho</string>
     <string name="about_text">Version %1$s · Station data from radio-browser.info, checked against DAB-Swiss.</string>
+    <string name="github">SwissEcho on GitHub</string>
+    <string name="github_text">The code is open. This is also where you can suggest ideas and report problems.</string>
     <string name="run_setup">Run setup again</string>
     <string name="home">Home</string>
     <string name="good_morning">Good morning</string>

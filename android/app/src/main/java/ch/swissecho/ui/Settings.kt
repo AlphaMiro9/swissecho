@@ -2,6 +2,7 @@ package ch.swissecho.ui
 
 import androidx.core.net.toUri
 import android.widget.Toast
+import ch.swissecho.GITHUB
 import ch.swissecho.reportLink
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -394,6 +395,7 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
         Backup(repository)
         Group(stringResource(R.string.about)) {
             Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, Edge.TOP) { settings.onboarded = false }
+            Entry(R.drawable.ic_code, stringResource(R.string.github), stringResource(R.string.github_text), Edge.MIDDLE) { browse(context, GITHUB) }
             Item(
                 R.drawable.ic_info, "SwissEcho",
                 stringResource(R.string.about_text, BuildConfig.VERSION_NAME) + "\n" + stringResource(R.string.map_credit),
@@ -404,6 +406,12 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
     }
     if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, repository::clearOwn)
     if (reporting) MissingSheet(player, repository) { reporting = false }
+}
+
+/** Öffnet den Browser; ohne einen sagt die App es, statt abzustürzen. */
+private fun browse(context: Context, link: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
+        .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
 }
 
 @androidx.annotation.RequiresApi(33)
@@ -571,8 +579,7 @@ private fun MissingSheet(player: PlayerViewModel, repository: Repository, close:
                 // Den Namen kennt jeder, die Adresse kaum jemand: Zum Vorschlagen genügt er.
                 Choice(R.drawable.ic_share, stringResource(R.string.missing_all), stringResource(R.string.missing_all_text), Edge.BOTTOM, named) {
                     val link = reportLink(station().id, name.trim(), address)
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
-                        .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
+                    browse(context, link)
                 }
             }
         }

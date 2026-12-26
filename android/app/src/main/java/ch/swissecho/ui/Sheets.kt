@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,11 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -333,56 +334,59 @@ fun ProgrammeSheet(station: Station, player: PlayerViewModel, close: () -> Unit)
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
     ModalBottomSheet(onDismissRequest = close) {
-        val open = show
-        if (open != null) {
-            BackHandler { show = null }
-            val episodes by produceState<Pair<Boolean, List<Episode>?>>(false to null, open.id) { value = true to Programme.episodes(open) }
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { show = null }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
-                Text(open.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (failed) Text(stringResource(R.string.load_failed), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
-            Loaded(episodes, R.string.episodes_empty) { list ->
-                LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(list) { e ->
-                        val date = if (e.time > 0) DateUtils.formatDateTime(LocalContext.current, e.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR) else null
-                        val length = if (e.duration > 0) clock(e.duration) else null
-                        MediaRow(e.image, e.title, listOfNotNull(date, length).joinToString(" · "), opening == e.id) {
-                            if (opening != null) return@MediaRow
-                            opening = e.id
-                            failed = false
-                            scope.launch {
-                                val address = context.downloads.address(e)
-                                opening = null
-                                if (address == null) failed = true else {
-                                    player.playClip(address, e.title, e.show, e.image, e.duration, open.id)
-                                    close()
+        BackPages(show, null, { if (it == null) 0 else 1 }, { show = null }, color = BottomSheetDefaults.ContainerColor) { open ->
+            Column {
+                if (open != null) {
+                    val episodes by produceState<Pair<Boolean, List<Episode>?>>(false to null, open.id) { value = true to Programme.episodes(open) }
+                    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { show = null }) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back)) }
+                        Text(open.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (failed) Text(stringResource(R.string.load_failed), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
+                    Loaded(episodes, R.string.episodes_empty) { list ->
+                        LazyColumn(Modifier.weight(1f, fill = false)) {
+                            items(list) { e ->
+                                val date = if (e.time > 0) DateUtils.formatDateTime(LocalContext.current, e.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR) else null
+                                val length = if (e.duration > 0) clock(e.duration) else null
+                                MediaRow(e.image, e.title, listOfNotNull(date, length).joinToString(" · "), opening == e.id) {
+                                    if (opening != null) return@MediaRow
+                                    opening = e.id
+                                    failed = false
+                                    scope.launch {
+                                        val address = context.downloads.address(e)
+                                        opening = null
+                                        if (address == null) failed = true else {
+                                            player.playClip(address, e.title, e.show, e.image, e.duration, open.id)
+                                            close()
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                    return@Column
                 }
-            }
-            return@ModalBottomSheet
-        }
-        LazyColumn(Modifier.weight(1f, fill = false)) {
-            item { SheetTitle(station.name) }
-            airing?.let { (now, next) ->
-                item {
-                    now?.let { AiringRow(R.string.airing_now, it) }
-                    next?.let { AiringRow(R.string.airing_next, it) }
+                LazyColumn(Modifier.weight(1f, fill = false), list) {
+                    item { SheetTitle(station.name) }
+                    airing?.let { (now, next) ->
+                        item {
+                            now?.let { AiringRow(R.string.airing_now, it) }
+                            next?.let { AiringRow(R.string.airing_next, it) }
+                        }
+                    }
+                    if (Programme.hasShows(station)) {
+                        item {
+                            Text(
+                                stringResource(R.string.podcasts), Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (shows.second.isNullOrEmpty()) Loaded(shows, R.string.episodes_empty) {}
+                        }
+                        items(shows.second.orEmpty()) { s -> MediaRow(s.image, s.title, s.lead, false) { show = s } }
+                    }
                 }
-            }
-            if (Programme.hasShows(station)) {
-                item {
-                    Text(
-                        stringResource(R.string.podcasts), Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (shows.second.isNullOrEmpty()) Loaded(shows, R.string.episodes_empty) {}
-                }
-                items(shows.second.orEmpty()) { s -> MediaRow(s.image, s.title, s.lead, false) { show = s } }
             }
         }
     }

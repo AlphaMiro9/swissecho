@@ -1,3 +1,4 @@
-# 1.0.1
+# 1.0.2
 
-- **Player bei Podcasts:** Die weiteren Folgen lassen sich nach unten wegwischen und wieder hochholen, genau wie die Sender beim Radio.
+- **Heruntergeladene Podcasts:** Sie stehen jetzt auch bei den Favoriten.
+- **Zurück-Geste:** Bei Podcasts, Sendungen, Karte und Einstellungen siehst du schon beim Wischen, wohin es zurückgeht.

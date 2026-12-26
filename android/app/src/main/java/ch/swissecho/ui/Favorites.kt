@@ -59,6 +59,7 @@ import ch.swissecho.Line
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.R
 import ch.swissecho.Repository
+import ch.swissecho.downloads
 import ch.swissecho.groups
 import ch.swissecho.playback.Recorder
 import ch.swissecho.playback.Recording
@@ -80,7 +81,7 @@ private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
     item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 /**
- * Favoriten in Gruppen und darunter die Aufnahmen. Gedrückt halten und ziehen ordnet um;
+ * Favoriten in Gruppen, darunter geladene Folgen und die Aufnahmen. Gedrückt halten und ziehen ordnet um;
  * ein Sender gehört zur Überschrift über ihm.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -88,6 +89,7 @@ private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
 @Composable
 fun FavoritesScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, modifier: Modifier) {
     val context = LocalContext.current
+    val downloads = context.downloads
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -213,6 +215,19 @@ fun FavoritesScreen(player: PlayerViewModel, repository: Repository, bottom: Dp,
         if (lines.any { it is Line.Item }) {
             wide("add") {
                 Row { TextButton(onClick = { naming = "" }) { Text(stringResource(R.string.group_add)) } }
+            }
+        }
+        // Anders als bei den Aufnahmen steht hier nichts, solange nichts geladen ist: Den Weg zeigen die Podcasts.
+        if (downloads.all.isNotEmpty()) {
+            wide("downloads") {
+                Text(
+                    stringResource(R.string.downloads),
+                    Modifier.padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.headlineMediumEmphasized, color = colors.onSurface,
+                )
+            }
+            items(downloads.all, key = { "d:" + it.job }, span = { GridItemSpan(maxLineSpan) }) { d ->
+                DownloadCard(d, player, repository, Modifier.animateItem().padding(horizontal = 6.dp, vertical = 3.dp).fillMaxWidth())
             }
         }
         wide("recordings") {

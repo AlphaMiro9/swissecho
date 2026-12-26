@@ -6,6 +6,9 @@ license.workspace = true
 description = "SwissEcho auf dem Computer ohne Fenster: nimmt Aufträge an und meldet den Zustand"
 
 [dependencies]
+jiff = "1"
+serde.workspace = true
+serde_json.workspace = true
 swissecho-audio = { path = "../audio" }
 swissecho-core = { path = "../core" }
 tracing = "0.1"
@@ -13,4 +16,4 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"
 
 [dev-dependencies]
-serde_json.workspace = true
+ed25519-dalek = "3.0.0"

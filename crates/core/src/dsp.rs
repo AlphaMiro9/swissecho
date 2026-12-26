@@ -6,7 +6,7 @@ pub const FFT_SIZE: usize = 1024;
 pub const BANDS: usize = 64;
 
 /// Pegel der drei Tonlagen, 0..1.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Frame {
     pub bass: f32,
     pub mid: f32,

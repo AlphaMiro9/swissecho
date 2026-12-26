@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use swissecho_core::Station;
-use swissecho_engine::{Command, Engine, Phase, Snapshot, Speaker};
+use swissecho_engine::{Command, Engine, Phase, Places, Recorded, Snapshot, Speaker};
 
 const TON: &[u8] = include_bytes!("../../audio/tests/data/ton440.mp3");
 const INTERVAL: usize = 1000;
@@ -96,6 +96,13 @@ struct Setup {
     states: Receiver<Snapshot>,
     heard: Arc<AtomicUsize>,
     opened: Arc<AtomicUsize>,
+    folder: std::path::PathBuf,
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
 }
 
 /// `fails` nennt, wie viele Versuche ohne Gerät bleiben; `lost` lässt das erste Gerät unterwegs verschwinden.
@@ -103,7 +110,11 @@ fn setup(fails: usize, lost: bool) -> Setup {
     let (send, states) = channel();
     let (heard, opened) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (h, o) = (heard.clone(), opened.clone());
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("swissecho-test-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+    let places = Places { cache: folder.join("cache"), recordings: folder.join("musik") };
     let engine = Engine::with(
+        places,
         move |s| drop(send.send(s)),
         move |_| {
             let n = o.fetch_add(1, Ordering::Relaxed);
@@ -112,7 +123,7 @@ fn setup(fails: usize, lost: bool) -> Setup {
             })
         },
     );
-    Setup { engine, states, heard, opened }
+    Setup { engine, states, heard, opened, folder }
 }
 
 impl Setup {
@@ -206,4 +217,74 @@ fn missing_and_vanishing_speakers_are_survived() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(2, s.opened.load(Ordering::Relaxed));
+}
+
+/// Spielt den endlosen Sender einige Sekunden lang.
+fn playing(seconds: u32) -> (Radio, Setup) {
+    let radio = radio();
+    let s = setup(0, false);
+    s.engine.send(Command::Play(station("a", format!("{}/gut", radio.base))));
+    s.wait("Vorrat", |s| s.phase == Phase::Playing && s.available >= seconds);
+    (radio, s)
+}
+
+#[test]
+fn rewinds_and_returns_to_live_without_a_new_connection() {
+    let (radio, s) = playing(4);
+    s.engine.send(Command::Jump(-3.0));
+    let state = s.wait("zurück", |s| s.behind > 0);
+    assert!((2..=3).contains(&state.behind), "{state:?}");
+    // Weiter zurück als der Vorrat reicht geht nicht, der Ton läuft trotzdem.
+    s.engine.send(Command::Behind(900.0));
+    s.wait("ganz zurück", |s| s.behind >= 4 && s.phase == Phase::Playing);
+    let before = s.heard.load(Ordering::Relaxed);
+    s.wait("Zeit vergeht", |s| s.available >= 6);
+    assert!(s.heard.load(Ordering::Relaxed) > before);
+    s.engine.send(Command::Behind(0.0));
+    s.wait("live", |s| s.behind == 0);
+    assert_eq!(1, radio.asked.lock().unwrap().len());
+}
+
+#[test]
+fn a_pause_continues_where_it_stopped() {
+    let (_radio, s) = playing(1);
+    s.engine.send(Command::Pause);
+    s.wait("Pause", |s| s.phase == Phase::Paused);
+    let before = s.heard.load(Ordering::Relaxed);
+    s.wait("Live läuft weiter", |s| s.behind >= 3);
+    assert_eq!(before, s.heard.load(Ordering::Relaxed));
+    s.engine.send(Command::Resume);
+    let state = s.wait("weiter", |s| s.phase == Phase::Playing);
+    assert!(state.behind >= 3);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(s.heard.load(Ordering::Relaxed) > before);
+}
+
+#[test]
+fn a_recording_holds_exactly_what_the_station_sent() {
+    let (_radio, s) = playing(1);
+    s.engine.send(Command::Record(true));
+    s.wait("Aufnahme", |s| s.recording.is_some_and(|n| n >= 2));
+    s.engine.send(Command::Stop);
+    let state = s.wait("fertig", |s| s.recorded.is_some());
+    let Some(Recorded::Saved(path)) = state.recorded else { panic!("{state:?}") };
+    let data = std::fs::read(&path).unwrap();
+    let sent = TON.repeat(data.len() / TON.len() + 2);
+    assert!(data.len() > TON.len() && sent.windows(data.len()).any(|part| part == data), "{} Bytes", data.len());
+    assert_eq!(Some("mp3"), path.extension().and_then(|e| e.to_str()));
+    // Ohne Ton gibt es nichts aufzunehmen, und leere Dateien bleiben nicht liegen.
+    s.engine.send(Command::Record(true));
+    s.engine.send(Command::Sleep(5));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(1, std::fs::read_dir(path.parent().unwrap()).unwrap().count());
+    assert!(s.states.try_iter().all(|s| s.recording.is_none() && s.sleep == 0));
+}
+
+#[test]
+fn the_sleep_timer_shows_its_minutes_and_ends_with_the_station() {
+    let (_radio, s) = playing(0);
+    s.engine.send(Command::Sleep(15));
+    s.wait("gestellt", |s| s.sleep == 15);
+    s.engine.send(Command::Pause);
+    s.wait("aufgehoben", |s| s.sleep == 0);
 }

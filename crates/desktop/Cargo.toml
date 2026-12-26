@@ -1,35 +1,44 @@
 [package]
 name = "swissecho"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license.workspace = true
 description = "Schweizer Radio für Linux und Windows"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["webp"] }
+dirs = "7"
 include_dir = "0.7"
+jiff = "1"
+open = "5"
+serde.workspace = true
 serde_json.workspace = true
 swissecho-core = { path = "../core" }
 swissecho-engine = { path = "../engine" }
 sys-locale = "0.3"
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 rev = "ea55b4848667f4ade977f81b302cf72e6a99e9b4"
 default-features = false
-features = ["a11y", "dbus-config", "multi-window", "single-instance", "tokio", "wayland", "wgpu", "winit", "x11"]
+features = ["a11y", "dbus-config", "multi-window", "single-instance", "tokio", "wayland", "wgpu", "winit", "x11", "xdg-portal"]
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Networking_Connectivity", "UI_ViewManagement"] }
 windows-registry = "0.101"
 
 [target.'cfg(windows)'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
 rev = "ea55b4848667f4ade977f81b302cf72e6a99e9b4"
 default-features = false
-features = ["a11y", "multi-window", "tokio", "wgpu", "winit"]
+features = ["a11y", "multi-window", "rfd", "tokio", "wgpu", "winit"]
 
 [dev-dependencies.iced_test]
 git = "https://github.com/pop-os/libcosmic"

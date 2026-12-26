@@ -4,9 +4,14 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use swissecho_core::{Catalog, Station};
-use swissecho_engine::{Command, Engine, Phase, Speaker};
+use swissecho_engine::{Command, Engine, Phase, Places, Speaker};
 
 const CATALOG: &str = include_str!("../../../android/app/src/main/assets/catalog.json");
+
+fn places() -> Places {
+    let folder = std::env::temp_dir().join("swissecho-live");
+    Places { cache: folder.clone(), recordings: folder }
+}
 
 #[test]
 #[ignore = "braucht Netz und Lautsprecher"]
@@ -21,7 +26,7 @@ fn one_station_of_each_kind_plays() {
         ("Liste", first(&|s| s.hls && s.name.contains("Photeo"))),
     ];
     let (send, states) = channel();
-    let engine = Engine::start(move |state| drop(send.send(state)));
+    let engine = Engine::start(places(), move |state| drop(send.send(state)));
     engine.send(Command::Volume(0.0));
     let mut silent = Vec::new();
     for (kind, station) in kinds {
@@ -94,7 +99,7 @@ fn every_station_plays() {
                     let Some(station) = queue.lock().unwrap().next() else { return };
                     let (send, states) = channel();
                     let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
-                    let engine = Engine::with(move |state| drop(send.send(state)), speaker);
+                    let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
                     let start = Instant::now();
                     engine.send(Command::Play(Box::new(station.clone())));
                     let plays = loop {

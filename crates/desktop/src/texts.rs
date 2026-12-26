@@ -1,32 +1,39 @@
-//! Alle Texte in fünf Sprachen. Fehlt eine Übersetzung, meldet es schon der Compiler.
+//! Alle Texte in fünf Sprachen. Was es auf Android schon gibt, kommt beim Bauen von dort; hier steht, was nur der Computer braucht.
+use std::ops::Deref;
+
+include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
 pub struct Texts {
-    pub search: &'static str,
-    pub none: &'static str,
-    pub stop: &'static str,
-    pub play: &'static str,
+    phone: &'static Phone,
     pub volume: &'static str,
     pub connecting: &'static str,
     pub retrying: &'static str,
-    pub live: &'static str,
     pub mute: &'static str,
-    pub genre: &'static str,
-    pub region: &'static str,
-    pub canton: &'static str,
-    pub all: &'static str,
-    /// Nach der Zahl der Treffer.
-    pub stations: &'static str,
-    pub reset: &'static str,
-    pub list: &'static str,
-    pub tiles: &'static str,
-    pub pick: &'static str,
-    pub close: &'static str,
+    pub unmetered: &'static str,
+    pub blocked: &'static str,
+    pub quality_note: &'static str,
+    pub order_hint: &'static str,
+    pub group_empty: &'static str,
+    pub folder: &'static str,
+    pub system: &'static str,
+    pub damaged: &'static str,
+    pub now_and_next: &'static str,
     /// In der Reihenfolge von [`GENRES`].
     genres: [&'static str; 11],
 }
 
+impl Deref for Texts {
+    type Target = Phone;
+
+    fn deref(&self) -> &Phone {
+        self.phone
+    }
+}
+
 /// So heissen die Genres im Katalog.
-const GENRES: [&str; 11] = DE.genres;
+const GENRES: [&str; 11] = [
+    "Pop & Hits", "Electronic", "Rock", "News & Kultur", "Retro", "Hip-Hop & Soul", "Latin & World", "Volksmusik & Schlager", "Jazz & Blues", "Klassik", "Glaube",
+];
 
 impl Texts {
     /// Ein unbekanntes Genre bleibt, wie es im Katalog steht.
@@ -35,136 +42,124 @@ impl Texts {
     }
 }
 
-const DE: Texts = Texts {
-    search: "Sender suchen",
-    none: "Kein Sender passt zu dieser Suche.",
-    stop: "Stopp",
-    play: "Abspielen",
+/// Setzt die Werte der Reihe nach für `%1$s`, `%1$d` oder `%s` ein.
+pub fn fill(text: &str, values: &[&str]) -> String {
+    let mut out = text.to_owned();
+    for (i, value) in values.iter().enumerate() {
+        for place in [format!("%{}$s", i + 1), format!("%{}$d", i + 1), "%s".into()] {
+            out = out.replace(&place, value);
+        }
+    }
+    out
+}
+
+/// Kürzel und Name jeder Sprache, in ihr selbst geschrieben.
+pub const LANGUAGES: [(&str, &str); 5] = [("de", "Deutsch"), ("fr", "Français"), ("it", "Italiano"), ("rm", "Rumantsch"), ("en", "English")];
+
+static DE: Texts = Texts {
+    phone: &DE_PHONE,
     volume: "Lautstärke",
     connecting: "Lädt …",
     retrying: "Verbindung unterbrochen, neuer Versuch …",
-    live: "Live",
     mute: "Kein Lautsprecher gefunden. Schliess einen an, dann geht es weiter.",
-    genre: "Genre",
-    region: "Region",
-    canton: "Kanton",
-    all: "Alle",
-    stations: "Sender",
-    reset: "Alle Sender zeigen",
-    list: "Als Liste zeigen",
-    tiles: "Als Kacheln zeigen",
-    pick: "Wähl einen Sender.",
-    close: "Schliessen",
+    unmetered: "Bei getakteter Verbindung nicht streamen",
+    blocked: "Dieses Netz kostet Daten. In den Einstellungen kannst du das Hören trotzdem erlauben.",
+    quality_note: "%1$d Sender bieten einen sparsamen Stream an; Automatisch nutzt ihn nur, wenn das Netz Daten kostet.",
+    order_hint: "Rechtsklick zum Verschieben oder Entfernen, ziehen zum Ordnen.",
+    group_empty: "Rechtsklick auf einen Sender verschiebt ihn hierher.",
+    folder: "Ordner öffnen",
+    system: "Wie das System",
+    damaged: "Deine gespeicherten Angaben waren unlesbar. Die alte Datei liegt noch daneben, eine Sicherung kannst du in den Einstellungen wiederherstellen.",
+    now_and_next: "Sendung",
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Kultur", "Retro", "Hip-Hop & Soul", "Latin & World", "Volksmusik & Schlager", "Jazz & Blues", "Klassik", "Glaube",
     ],
 };
 
 static FR: Texts = Texts {
-    search: "Chercher une station",
-    none: "Aucune station ne correspond à cette recherche.",
-    stop: "Arrêter",
-    play: "Lecture",
+    phone: &FR_PHONE,
     volume: "Volume",
     connecting: "Chargement …",
     retrying: "Connexion interrompue, nouvel essai …",
-    live: "En direct",
     mute: "Aucun haut-parleur trouvé. Branche-en un et la lecture reprend.",
-    genre: "Genre",
-    region: "Région",
-    canton: "Canton",
-    all: "Toutes",
-    stations: "stations",
-    reset: "Afficher toutes les stations",
-    list: "Afficher en liste",
-    tiles: "Afficher en tuiles",
-    pick: "Choisis une station.",
-    close: "Fermer",
+    unmetered: "Ne pas écouter sur une connexion limitée",
+    blocked: "Ce réseau est limité. Tu peux quand même autoriser l’écoute dans les réglages.",
+    quality_note: "%1$d stations proposent un flux économe ; Automatique ne l’utilise que sur un réseau limité.",
+    order_hint: "Clic droit pour déplacer ou retirer, glisse pour trier.",
+    group_empty: "Un clic droit sur une station permet de la déplacer ici.",
+    folder: "Ouvrir le dossier",
+    system: "Comme le système",
+    damaged: "Tes données enregistrées étaient illisibles. L’ancien fichier est conservé ; tu peux restaurer une sauvegarde dans les réglages.",
+    now_and_next: "Émission",
     genres: [
         "Pop & Hits", "Électro", "Rock", "Info & Culture", "Rétro", "Hip-Hop & Soul", "Latino & Monde", "Folklore & Schlager", "Jazz & Blues", "Classique", "Foi",
     ],
 };
 
 static IT: Texts = Texts {
-    search: "Cerca stazione",
-    none: "Nessuna stazione corrisponde a questa ricerca.",
-    stop: "Ferma",
-    play: "Riproduci",
+    phone: &IT_PHONE,
     volume: "Volume",
     connecting: "Caricamento …",
     retrying: "Connessione interrotta, nuovo tentativo …",
-    live: "In diretta",
     mute: "Nessun altoparlante trovato. Collegane uno e la riproduzione riprende.",
-    genre: "Genere",
-    region: "Regione",
-    canton: "Cantone",
-    all: "Tutte",
-    stations: "stazioni",
-    reset: "Mostra tutte le stazioni",
-    list: "Mostra come elenco",
-    tiles: "Mostra a riquadri",
-    pick: "Scegli una stazione.",
-    close: "Chiudi",
+    unmetered: "Non riprodurre con una connessione a consumo",
+    blocked: "Questa rete è a consumo. Puoi comunque consentire l’ascolto nelle impostazioni.",
+    quality_note: "%1$d stazioni offrono un flusso leggero; Automatica lo usa solo con una rete a consumo.",
+    order_hint: "Clic destro per spostare o rimuovere, trascina per ordinare.",
+    group_empty: "Clic destro su una stazione per spostarla qui.",
+    folder: "Apri la cartella",
+    system: "Come il sistema",
+    damaged: "I tuoi dati salvati erano illeggibili. Il vecchio file è conservato; puoi ripristinare un backup nelle impostazioni.",
+    now_and_next: "Programma",
     genres: [
         "Pop & Hit", "Elettronica", "Rock", "Notizie & Cultura", "Retrò", "Hip-Hop & Soul", "Latina & Mondo", "Folclore & Schlager", "Jazz & Blues", "Classica", "Fede",
     ],
 };
 
 static RM: Texts = Texts {
-    search: "Tschertgar emetturs",
-    none: "Nagin emettur correspunda a questa tschertga.",
-    stop: "Fermar",
-    play: "Far ir",
+    phone: &RM_PHONE,
     volume: "Volumen",
     connecting: "Chargia …",
     retrying: "Colliaziun interrutta, nova emprova …",
-    live: "Live",
     mute: "Chattà nagin autpledader. Collia in, lura vai vinavant.",
-    genre: "Gener",
-    region: "Regiun",
-    canton: "Chantun",
-    all: "Tuts",
-    stations: "emetturs",
-    reset: "Mussar tut ils emetturs",
-    list: "Mussar sco glista",
-    tiles: "Mussar sco plattas",
-    pick: "Tscherna in emettur.",
-    close: "Serrar",
+    unmetered: "Betg emetter cun ina colliaziun limitada",
+    blocked: "Questa rait custa datas. En ils parameters pos ti tuttina lubir il tadlar.",
+    quality_note: "%1$d emetturs porschan in stream spargnus; Automatic al dovra mo sche la rait custa datas.",
+    order_hint: "Clic dretg per spustar u allontanar, tira per ordinar.",
+    group_empty: "Clic dretg sin in emettur al spusta nà qua.",
+    folder: "Avrir l’ordinatur",
+    system: "Sco il sistem",
+    damaged: "Tias datas memorisadas n’eran betg legiblas. La datoteca veglia è anc qua; ina copia da segirezza pos ti restaurar en ils parameters.",
+    now_and_next: "Emissiun",
     genres: [
         "Pop & Hits", "Electronica", "Rock", "Novitads & Cultura", "Retro", "Hip-Hop & Soul", "Latin & Mund", "Musica populara & Schlager", "Jazz & Blues", "Classica", "Cardientscha",
     ],
 };
 
 static EN: Texts = Texts {
-    search: "Search stations",
-    none: "No station matches this search.",
-    stop: "Stop",
-    play: "Play",
+    phone: &EN_PHONE,
     volume: "Volume",
     connecting: "Loading …",
     retrying: "Connection lost, trying again …",
-    live: "Live",
     mute: "No speaker found. Connect one and playback continues.",
-    genre: "Genre",
-    region: "Region",
-    canton: "Canton",
-    all: "All",
-    stations: "stations",
-    reset: "Show all stations",
-    list: "Show as list",
-    tiles: "Show as tiles",
-    pick: "Pick a station.",
-    close: "Close",
+    unmetered: "Do not stream on metered connections",
+    blocked: "This network is metered. You can still allow playback in the settings.",
+    quality_note: "%1$d stations offer a data-saving stream; Automatic uses it only on metered networks.",
+    order_hint: "Right-click to move or remove, drag to reorder.",
+    group_empty: "Right-click a station to move it here.",
+    folder: "Open folder",
+    system: "Same as system",
+    damaged: "Your saved data could not be read. The old file is kept next to it; you can restore a backup in the settings.",
+    now_and_next: "Programme",
     genres: [
         "Pop & Hits", "Electronic", "Rock", "News & Culture", "Retro", "Hip-Hop & Soul", "Latin & World", "Folk & Schlager", "Jazz & Blues", "Classical", "Faith",
     ],
 };
 
-pub fn system() -> &'static Texts {
-    choose(&sys_locale::get_locale().unwrap_or_default())
-}
-
-pub fn choose(locale: &str) -> &'static Texts {
+/// `wish` ist die Sprache aus den Einstellungen, leer für die des Systems.
+pub fn choose(wish: &str) -> &'static Texts {
+    let system = || sys_locale::get_locale().unwrap_or_default();
+    let locale = if wish.is_empty() { system() } else { wish.to_owned() };
     match locale.get(..2) {
         Some("de") => &DE,
         Some("fr") => &FR,
@@ -179,14 +174,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn speaks_the_language_of_the_system() {
-        let stop = ["de-CH", "fr_CH.UTF-8", "it", "rm-CH", "C", ""].map(|locale| choose(locale).stop);
-        assert_eq!(["Stopp", "Arrêter", "Ferma", "Fermar", "Stop", "Stop"], stop);
+    fn speaks_five_languages() {
+        let loading = ["de-CH", "fr_CH.UTF-8", "it", "rm-CH", "C"].map(|locale| choose(locale).connecting);
+        assert_eq!(["Lädt …", "Chargement …", "Caricamento …", "Chargia …", "Loading …"], loading);
+        assert_eq!("Favoriten", choose("de").favorites);
+        assert_eq!("Los geht's", choose("de").done);
+        assert_eq!("12 Sender, Stand 1", fill("%1$d Sender, Stand %2$s", &["12", "1"]));
+    }
+
+    #[test]
+    fn placeholders_match_in_every_language() {
+        for (code, _) in LANGUAGES {
+            let t = choose(code);
+            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1)] {
+                let filled = fill(text, &["7", "8"][..count]);
+                assert!(!filled.contains('%') && filled.contains('7'), "{code}: {text}");
+            }
+        }
     }
 
     #[test]
     fn every_genre_of_the_catalog_is_translated() {
-        for station in crate::page::stations() {
+        for station in crate::state::shipped().stations {
             for genre in &station.genres {
                 assert!(GENRES.contains(&genre.as_str()), "{genre}");
             }

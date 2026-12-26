@@ -17,8 +17,10 @@ const DARK: Color = Color::from_rgb8(0x34, 0x33, 0x3B);
 #[derive(Clone)]
 pub struct Logo {
     pub picture: Handle,
-    /// Grund für ein freigestelltes Zeichen; ein schwarzes verschwände sonst auf dunklen Seiten.
+    /// Farbe rund um das Bild: für ein freigestelltes Zeichen eine, auf der es sich abhebt, sonst die seines Randes.
     pub ground: Option<Color>,
+    /// Ein freigestelltes Zeichen braucht etwas Luft ringsum.
+    pub floating: bool,
 }
 
 /// Merkt sich die entpackten Bilder, sonst geschähe das bei jedem Zeichnen neu.
@@ -37,7 +39,19 @@ impl Logos {
 fn load(name: &str) -> Option<Logo> {
     let picture = image::load_from_memory_with_format(LOGOS.get_file(name)?.contents(), ImageFormat::WebP).ok()?.into_rgba8();
     let ground = ground(&picture);
-    Some(Logo { picture: Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()), ground })
+    let floating = ground.is_some();
+    let ground = ground.or_else(|| edge(&picture));
+    Some(Logo { picture: Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()), ground, floating })
+}
+
+/// Die Farbe des Randes, sofern er ringsum dieselbe hat.
+fn edge(picture: &RgbaImage) -> Option<Color> {
+    let (w, h) = (picture.width(), picture.height());
+    let rim = (0..w).flat_map(|x| [(x, 1), (x, h - 2)]).chain((0..h).flat_map(|y| [(1, y), (w - 2, y)]));
+    let mut inks = rim.map(|(x, y)| picture.get_pixel(x, y).0).filter(|p| p[3] > 250);
+    let first = inks.next()?;
+    let same = inks.all(|p| p.iter().zip(first).all(|(a, b)| a.abs_diff(b) < 14));
+    same.then(|| Color::from_rgb8(first[0], first[1], first[2]))
 }
 
 /// Heller Grund für dunkle Zeichen, dunkler für helle; keiner, wenn das Logo die Kachel selbst füllt.
@@ -63,7 +77,7 @@ mod tests {
 
     #[test]
     fn every_named_logo_exists_and_can_be_read() {
-        for station in crate::page::stations().iter().filter(|s| !s.logo.is_empty()) {
+        for station in crate::state::shipped().stations.iter().filter(|s| !s.logo.is_empty()) {
             assert!(load(&station.logo).is_some(), "{}: {}", station.name, station.logo);
         }
     }

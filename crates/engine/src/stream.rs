@@ -1,5 +1,7 @@
 //! Holt einen Sender aus dem Netz und macht Ton daraus, bis niemand mehr zuhört.
 use std::io::{self, Read};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -11,6 +13,7 @@ use ureq::{Agent, ResponseExt};
 use url::Url;
 
 use crate::hls::{Hls, is_hls};
+use crate::tape::Tape;
 
 /// Kommt so lange nichts, ist die Verbindung tot, auch wenn es niemand gesagt hat.
 const SILENCE: Duration = Duration::from_secs(12);
@@ -20,11 +23,10 @@ pub const LIST: u64 = 1_000_000;
 const STEADY: Duration = Duration::from_secs(10);
 
 pub enum Event {
+    /// Ab hier klingt, was zu dieser Sekunde des Vorrats gehört.
+    At(f64),
     /// Stereo mit seiner Abtastrate.
     Sound(Vec<f32>, u32),
-    Title(String),
-    /// Die Verbindung ist weg, der nächste Versuch läuft.
-    Trouble,
 }
 
 pub fn agent() -> Agent {
@@ -36,37 +38,37 @@ pub fn agent() -> Agent {
         .into()
 }
 
-/// Läuft im eigenen Faden und endet von selbst, sobald der Empfänger weg ist.
-pub fn run(agent: &Agent, station: &Station, out: &SyncSender<Event>) {
-    let list = addresses(station, false);
+/// Füllt den Vorrat eines Senders. Läuft im eigenen Faden, verbindet nach Aussetzern neu und endet, sobald er geschlossen ist.
+pub fn load(agent: &Agent, station: &Station, thrifty: bool, tape: &Arc<Tape>) {
+    let list = addresses(station, thrifty);
     if list.is_empty() {
-        let _ = out.send(Event::Trouble);
-        return;
+        return tape.set_trouble();
     }
     let mut attempt = 0;
     loop {
         // Beim ersten Mal dieselbe Adresse, danach reihum die anderen.
         let address = list[(attempt as usize).saturating_sub(1) % list.len()];
         let start = Instant::now();
-        match play(agent, address, out) {
-            Ok(Gone) => return,
-            Err(why) => tracing::info!("Verbindung zu Ende: {why}"),
+        if let Err(why) = connect(agent, address, tape) {
+            tracing::info!("Verbindung zu Ende: {why}");
+        }
+        if tape.closed() {
+            return;
         }
         if start.elapsed() > STEADY {
             attempt = 0;
         }
-        if out.send(Event::Trouble).is_err() {
+        tape.set_trouble();
+        std::thread::sleep(retry_delay(attempt));
+        if tape.closed() {
             return;
         }
-        std::thread::sleep(retry_delay(attempt));
         attempt += 1;
     }
 }
 
-/// Niemand hört mehr zu.
-struct Gone;
-
-fn play(agent: &Agent, address: &str, out: &SyncSender<Event>) -> Result<Gone, String> {
+/// Holt einen Sender, bis die Verbindung endet.
+fn connect(agent: &Agent, address: &str, tape: &Arc<Tape>) -> Result<(), String> {
     let mut response = get(agent, address)?;
     if is_list(address, &response) {
         let from = landed(&response, address);
@@ -77,7 +79,7 @@ fn play(agent: &Agent, address: &str, out: &SyncSender<Event>) -> Result<Gone, S
             if !is_hls(&text) {
                 return Err("Liste ohne lesbare Adresse".into());
             }
-            return sound(Watched::new(Hls::open(agent, &from, &text)?), out);
+            return fill(Watched::new(Hls::open(agent, &from, &text)?), tape);
         };
         response = get(agent, next)?;
         if is_list(next, &response) {
@@ -85,19 +87,48 @@ fn play(agent: &Agent, address: &str, out: &SyncSender<Event>) -> Result<Gone, S
         }
     }
     let interval = header(&response, "icy-metaint").parse().unwrap_or(0);
-    let titles = out.clone();
+    let titles = tape.clone();
     let body = Watched::new(response.into_body().into_reader());
-    sound(Icy::new(body, interval, move |title| drop(titles.send(Event::Title(title)))), out)
+    fill(Icy::new(body, interval, move |title| titles.title(title)), tape)
 }
 
-fn sound(source: impl Read + Send + 'static, out: &SyncSender<Event>) -> Result<Gone, String> {
-    let mut decoder = Decoder::open(Box::new(source)).map_err(|e| e.to_string())?;
+fn fill(mut source: impl Read, tape: &Tape) -> Result<(), String> {
+    tape.split();
+    let mut part = vec![0; 8192];
     loop {
-        let mut sound = Vec::new();
-        match decoder.next(&mut sound) {
-            Ok(rate) if out.send(Event::Sound(sound, rate)).is_err() => return Ok(Gone),
+        match source.read(&mut part) {
+            Ok(0) => return Err("Der Stream ist zu Ende".into()),
+            Ok(n) if !tape.write(&part[..n]) => return Err("nicht mehr gebraucht".into()),
             Ok(_) => {}
             Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// Macht ab der Stelle `from` Ton aus dem Vorrat, bis `stop` gilt oder niemand mehr zuhört.
+pub fn decode(tape: &Arc<Tape>, mut from: u64, stop: &Arc<AtomicBool>, out: &SyncSender<Event>) {
+    loop {
+        if let Err(why) = play(tape, from, stop, out) {
+            tracing::info!("{why}");
+            // Endet der Ton mitten in einer Verbindung, taugt sie nichts; sonst steht die nächste schon bereit.
+            // Wer angehalten wurde, sagt nichts über die Verbindung.
+            if !stop.load(Ordering::Relaxed) && !tape.replaced(from) {
+                tape.spoil();
+            }
+        }
+        let Some(next) = tape.next_split(from, stop) else { return };
+        from = next;
+    }
+}
+
+fn play(tape: &Arc<Tape>, from: u64, stop: &Arc<AtomicBool>, out: &SyncSender<Event>) -> Result<(), String> {
+    let mut decoder = Decoder::open(Box::new(tape.reader(from, stop.clone()))).map_err(|e| e.to_string())?;
+    let mut first = Some(tape.time(from));
+    loop {
+        let mut sound = Vec::new();
+        let rate = decoder.next(&mut sound).map_err(|e| e.to_string())?;
+        if stop.load(Ordering::Relaxed) || first.take().is_some_and(|time| out.send(Event::At(time)).is_err()) || out.send(Event::Sound(sound, rate)).is_err() {
+            return Ok(());
         }
     }
 }

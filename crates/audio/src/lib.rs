@@ -1,16 +1,20 @@
 //! Ton für den Computer: Titel abtrennen, decodieren, umrechnen, begrenzen, ausgeben. Alles läuft als Stereo in f32.
 mod decode;
+mod frames;
 mod icy;
 mod limit;
 mod output;
 mod resample;
+mod tone;
 mod ts;
 
 pub use decode::{Decoder, Fault};
+pub use frames::{Frames, Kind};
 pub use icy::Icy;
 pub use limit::Limiter;
 pub use output::{Output, OutputError, Volume};
 pub use resample::Resample;
+pub use tone::Tone;
 pub use ts::Demuxer;
 
 /// Links und rechts, mehr geben wir nicht aus.

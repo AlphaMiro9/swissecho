@@ -1,9 +1,13 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use cosmic::app::Settings;
+use cosmic::dialog::file_chooser::FileFilter;
 use cosmic::iced::Subscription;
 use cosmic::iced::futures::{Stream, stream};
 use cosmic::{Application, Theme};
+use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+use windows::UI::ViewManagement::UISettings;
 use windows_registry::CURRENT_USER;
 
 use crate::appearance::Appearance;
@@ -39,4 +43,25 @@ fn changes() -> impl Stream<Item = Theme> {
             }
         }
     })
+}
+
+/// Daten und darin der Zwischenspeicher.
+pub fn folders() -> Option<(PathBuf, PathBuf)> {
+    let data = dirs::data_local_dir()?.join("SwissEcho");
+    Some((data.clone(), data.join("cache")))
+}
+
+pub fn json() -> FileFilter {
+    FileFilter::new("SwissEcho").extension("json")
+}
+
+/// Ob das Netz Daten kostet; weiss Windows es nicht, gilt nein.
+pub fn metered() -> bool {
+    let ask = || NetworkInformation::GetInternetConnectionProfile()?.GetConnectionCost()?.NetworkCostType();
+    ask().is_ok_and(|cost| cost == NetworkCostType::Fixed || cost == NetworkCostType::Variable)
+}
+
+/// Ob das System wenig Bewegung wünscht.
+pub fn calm() -> bool {
+    UISettings::new().and_then(|settings| settings.AnimationsEnabled()).is_ok_and(|on| !on)
 }

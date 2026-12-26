@@ -1,4 +1,6 @@
 //! Schmale Schnittstelle zwischen dem Rust-Kern und Kotlin.
+mod sync;
+
 use std::sync::Mutex;
 use swissecho_core as core;
 
@@ -106,6 +108,11 @@ impl Catalog {
     pub fn search(&self, query: String, region: Option<Region>, genre: Option<String>, canton: Option<String>) -> Vec<Station> {
         let filter = core::Filter { query, region: region.map(Into::into), genre, canton };
         core::search(&self.0.stations, &filter).into_iter().map(Station::from).collect()
+    }
+
+    /// Die neuste Version der App, falls sie neuer ist als [own].
+    pub fn newer(&self, own: String) -> Option<String> {
+        self.0.newer(&own).map(str::to_owned)
     }
 
     pub fn station(&self, id: String) -> Option<Station> {
@@ -322,6 +329,7 @@ pub struct CastMedia {
 pub struct CastStatus {
     pub phase: CastPhase,
     pub position: f64,
+    pub reports: u64,
     pub duration: f64,
     pub speed: f64,
     pub volume: f64,
@@ -375,6 +383,7 @@ impl CastTalk {
                 Phase::Closed => CastPhase::Closed,
             },
             position: s.position,
+            reports: s.reports,
             duration: s.duration,
             speed: s.speed,
             volume: s.volume,

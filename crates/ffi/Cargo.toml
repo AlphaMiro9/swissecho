@@ -10,7 +10,12 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 swissecho-core = { path = "../core" }
+swissecho-sync = { path = "../sync" }
+serde_json.workspace = true
 uniffi = "0.33"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4"
 
 [features]
 bindgen = ["uniffi/cli"]

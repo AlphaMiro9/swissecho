@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/catalog", "crates/ffi"]
+members = ["crates/core", "crates/audio", "crates/engine", "crates/sync", "crates/desktop", "crates/catalog", "crates/ffi"]
 resolver = "2"
 
 [workspace.package]
@@ -12,3 +12,16 @@ serde_json = "1"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# Für die Android-Bibliothek: Der Abgleich bringt viele Bausteine mit, bei denen klein mehr zählt als schnell.
+# Nur die Klanganalyse rechnet dauernd.
+[profile.android]
+inherits = "release"
+# Gradle kürzt nur, wenn genau sein eigenes NDK da ist.
+strip = true
+
+[profile.android.package."*"]
+opt-level = "z"
+
+[profile.android.package.rustfft]
+opt-level = 3

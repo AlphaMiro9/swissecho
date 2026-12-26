@@ -1,0 +1,16 @@
+[package]
+name = "swissecho-sync"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+serde.workspace = true
+serde_json.workspace = true
+swissecho-core = { path = "../core" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+mdns-sd = { version = "0.23", default-features = false }

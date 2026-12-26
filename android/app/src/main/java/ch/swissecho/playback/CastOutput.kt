@@ -80,6 +80,7 @@ class CastOutput(
     private var duration = 0L
     private var position = 0L
     private var positionAt = 0L
+    private var reports = 0uL
 
     private val clip get() = items.getOrNull(index)?.mediaItem?.mediaId?.startsWith(CLIP) == true
 
@@ -98,7 +99,9 @@ class CastOutput(
         muted = status.muted
         fixedVolume = status.fixedVolume
         if (loaded) {
-            place((status.position * 1000).toLong())
+            // Ein Herzschlag bringt keine neue Stelle; die alte liesse die Anzeige zurückspringen.
+            if (status.reports != reports && status.reports > 0uL) place((status.position * 1000).toLong())
+            reports = status.reports
             duration = (status.duration * 1000).toLong()
             // Nur ein Wechsel zählt: Kurz nach "Weiter" meldet das Gerät noch die alte Pause.
             if (phase != before) when (phase) {

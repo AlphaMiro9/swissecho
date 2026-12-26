@@ -47,6 +47,8 @@ pub struct Media {
 pub struct Status {
     pub phase: Phase,
     pub position: f64,
+    /// Steigt mit jeder Meldung zur Stelle. Dazwischen, etwa bei einem Herzschlag, ist `position` veraltet.
+    pub reports: u64,
     pub duration: f64,
     pub speed: f64,
     pub volume: f64,
@@ -87,6 +89,7 @@ impl Cast {
             status: Status {
                 phase: Phase::Connecting,
                 position: 0.0,
+                reports: 0,
                 duration: 0.0,
                 speed: 1.0,
                 volume: 1.0,
@@ -307,6 +310,7 @@ impl Cast {
         self.media = id;
         if let Some(position) = status["currentTime"].as_f64() {
             self.status.position = position;
+            self.status.reports += 1;
         }
         // Bei Live-Sendern steht hier nichts oder -1.
         if let Some(duration) = status["media"]["duration"].as_f64() {
@@ -522,6 +526,19 @@ mod tests {
         sent(&mut cast);
         say(&mut cast, RECEIVER, HEARTBEAT, json!({"type": "PING"}));
         assert_eq!(sent(&mut cast), [(HEARTBEAT.into(), json!({"type": "PONG"}))]);
+    }
+
+    #[test]
+    fn a_heartbeat_says_nothing_about_the_position() {
+        let mut cast = Cast::new(None);
+        playing(&mut cast);
+        let load = cast.load;
+        say(&mut cast, "s1", MEDIA, json!({"type": "MEDIA_STATUS", "requestId": load, "status": [{"mediaSessionId": 1, "playerState": "PLAYING", "currentTime": 12.0}]}));
+        let before = cast.status();
+        say(&mut cast, RECEIVER, HEARTBEAT, json!({"type": "PONG"}));
+        assert_eq!(before.reports, cast.status().reports);
+        say(&mut cast, "s1", MEDIA, json!({"type": "MEDIA_STATUS", "requestId": 0, "status": [{"mediaSessionId": 1, "playerState": "PLAYING", "currentTime": 20.0}]}));
+        assert!(cast.status().reports > before.reports);
     }
 
     #[test]

@@ -37,6 +37,7 @@ open class App : Application() {
     val learning by lazy { Learning(this, settings) }
     private val loading = lazy { Repository(this, settings, learning) }
     val repository by loading
+    val devices by lazy { Devices(this) }
 
     /** Ob der Katalog schon gelesen ist; vorher würde der Zugriff den Hauptthread aufhalten. */
     val ready: Boolean get() = loading.isInitialized()
@@ -58,11 +59,14 @@ open class App : Application() {
         Podcasts.remember(this)
         // Der Katalog braucht einen Moment; bis die Oberfläche steht, ist er meist schon da.
         thread(name = "Katalog") { News.schedule(this, repository.podcasts) }
+        // Muss schon horchen, bevor das erste Fenster aufgeht.
+        devices
     }
 }
 
 val Context.repository: Repository get() = (applicationContext as App).repository
 val Context.downloads: Downloads get() = (applicationContext as App).downloads
+val Context.devices: Devices get() = (applicationContext as App).devices
 val Context.learning: Learning get() = (applicationContext as App).learning
 val Context.whereabouts: Whereabouts get() = (applicationContext as App).whereabouts
 val Context.settings: Settings get() = (applicationContext as App).settings
@@ -257,11 +261,55 @@ class Repository(private val context: Context, private val settings: Settings, p
         .put("favorites", JSONArray(groups.flatMap { it.ids }))
         .put("groups", toJson(groups))
         .put("saved", titlesJson(saved))
-        .put("own", JSONArray(own.map { JSONObject().put("name", it.name).put("url", it.url) }))
+        .put("own", ownJson(own))
         .put("podcasts", Podcasts.toJson(podcasts))
         .put("region", settings.region)
         .put("genres", JSONArray(settings.genres.sorted()))
         .toString(2)
+
+    /** Was der Abgleich mit dem Computer teilt, in den Namen des Rust-Kerns (`Shared` in `sync.rs`). */
+    fun shared(): String = JSONObject()
+        .put("groups", toJson(groups))
+        .put("own", ownJson(own))
+        .put("saved", titlesJson(saved))
+        .put("podcasts", Podcasts.toJson(podcasts))
+        .put("started", JSONArray(started.map {
+            JSONObject().put("url", it.url).put("title", it.title).put("show", it.show).put("show_id", it.showId)
+                .put("image", it.image).put("duration", it.duration).put("position", position(CLIP + it.url))
+        }))
+        .put("seen", JSONArray(seen))
+        .put("cleared", JSONArray(cleared))
+        .put("region", settings.region)
+        .put("genres", JSONArray(settings.genres.sorted()))
+        .toString()
+
+    /** Übernimmt den gemeinsamen Bestand nach einem Abgleich. */
+    fun share(shared: String) {
+        val json = JSONObject(shared)
+        fun strings(key: String) = json.getJSONArray(key).let { a -> List(a.length()) { a.getString(it) } }
+        storeOwn(stationsFrom(json.getJSONArray("own")))
+        storePodcasts(Podcasts.fromJson(json.getJSONArray("podcasts")))
+        saved = titlesFrom(json.getJSONArray("saved"))
+        prefs.edit().putString("saved", titlesJson(saved).toString()).apply()
+        val places = json.getJSONArray("started").let { a -> List(a.length()) { a.getJSONObject(it) } }.associate { o ->
+            Started(o.getString("url"), o.getString("title"), o.getString("show"), o.getString("image"), o.getLong("duration"), o.getString("show_id")) to o.getLong("position")
+        }
+        // Mit dem Eintrag geht auch die gemerkte Stelle, ausser die Folge liegt noch auf dem Gerät.
+        val kept = places.keys.mapTo(mutableSetOf()) { it.url }
+        val gone = started.filter { it.url !in kept && context.downloads.find("", it.url) == null }
+        val edit = positions.edit()
+        gone.forEach { edit.remove(CLIP + it.url) }
+        places.forEach { (entry, at) -> if (at > 0) edit.putLong(CLIP + entry.url, at) else edit.remove(CLIP + entry.url) }
+        edit.apply()
+        started = places.keys.toList()
+        storeStarted()
+        seen = strings("seen").toSet()
+        cleared = strings("cleared").toSet()
+        prefs.edit().putString("seen", seen.joinToString("\n")).putString("cleared", cleared.joinToString("\n")).apply()
+        settings.region = json.getString("region")
+        settings.genres = strings("genres").toSet()
+        arrange(groupsFrom(json.getJSONArray("groups")).map { g -> g.copy(ids = g.ids.map(::canonical).distinct()) })
+    }
 
     /** Übernimmt eine Sicherung ganz oder gar nicht; vorhandene Favoriten bleiben erhalten. */
     fun importBackup(text: String): Boolean = runCatching {
@@ -293,6 +341,9 @@ class Repository(private val context: Context, private val settings: Settings, p
     val all: List<Station> by derivedStateOf { listed + own }
     val ownCount: Int get() = own.size
     val built: String get() = catalog.built()
+
+    /** Die neuste Version der App, falls diese hier älter ist. */
+    val newer: String? get() = catalog.newer(BuildConfig.VERSION_NAME)
 
     private fun bundled(): String = context.assets.open("catalog.json").bufferedReader().use { it.readText() }
 
@@ -424,13 +475,16 @@ class Repository(private val context: Context, private val settings: Settings, p
 
     private fun storeOwn(list: List<Station>) {
         own = list
-        val json = JSONArray(list.map { JSONObject().put("name", it.name).put("url", it.url) })
-        prefs.edit().putString("own", json.toString()).apply()
+        prefs.edit().putString("own", ownJson(list).toString()).apply()
     }
 
-    private fun loadOwn(): List<Station> = runCatching {
-        val json = JSONArray(prefs.getString("own", "[]"))
+    private fun ownJson(list: List<Station>) = JSONArray(list.map { JSONObject().put("name", it.name).put("url", it.url) })
+
+    private fun stationsFrom(json: JSONArray): List<Station> =
         List(json.length()) { json.getJSONObject(it).let { o -> customStation(o.getString("name"), o.getString("url")) } }
+
+    private fun loadOwn(): List<Station> = runCatching {
+        stationsFrom(JSONArray(prefs.getString("own", "[]")))
     }.getOrDefault(emptyList())
 
     private val logos = object : LruCache<String, Bitmap>(8 shl 20) {

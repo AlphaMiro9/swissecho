@@ -20,14 +20,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.LocaleList
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +67,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,13 +99,16 @@ import androidx.compose.ui.unit.sp
 import ch.swissecho.Alarm
 import ch.swissecho.Buffer
 import ch.swissecho.BuildConfig
+import ch.swissecho.CONNECT_LINK
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.Quality
 import ch.swissecho.R
+import ch.swissecho.RELEASES
 import ch.swissecho.Repository
 import ch.swissecho.Settings
 import ch.swissecho.UpdateResult
 import ch.swissecho.Updater
+import ch.swissecho.devices
 import ch.swissecho.learning
 import ch.swissecho.moment
 import ch.swissecho.visuals.AlarmClock
@@ -112,9 +119,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.swissecho.Kind
+import uniffi.swissecho.SyncDevice
+import uniffi.swissecho.SyncTrouble
 
 /** Lage eines Eintrags in seiner Gruppe; aussen ist er stark gerundet, innen kaum. */
-private enum class Edge(val top: Int, val bottom: Int) { TOP(28, 6), MIDDLE(6, 6), BOTTOM(6, 28) }
+private enum class Edge(val top: Int, val bottom: Int) { ONLY(28, 28), TOP(28, 6), MIDDLE(6, 6), BOTTOM(6, 28) }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -412,9 +421,14 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
             Entry(R.drawable.ic_add, stringResource(R.string.report), null, if (own > 0) Edge.MIDDLE else Edge.BOTTOM) { reporting = true }
             if (own > 0) Entry(R.drawable.ic_delete, stringResource(R.string.remove_custom, own), null, Edge.BOTTOM) { clearing = true }
         }
+        Peers()
         Backup(repository)
         Group(stringResource(R.string.about)) {
-            Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, Edge.TOP) { settings.onboarded = false }
+            val newer = repository.newer
+            if (newer != null) Entry(R.drawable.ic_save, stringResource(R.string.new_version, newer), stringResource(R.string.new_version_text), Edge.TOP) {
+                browse(context, RELEASES)
+            }
+            Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, if (newer != null) Edge.MIDDLE else Edge.TOP) { settings.onboarded = false }
             Entry(R.drawable.ic_code, stringResource(R.string.github), stringResource(R.string.github_text), Edge.MIDDLE) { browse(context, GITHUB) }
             Item(
                 R.drawable.ic_info, "SwissEcho",
@@ -424,7 +438,7 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
         }
         Spacer(Modifier.height(bottom + 16.dp))
     }
-    if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, repository::clearOwn)
+    if (clearing) Confirm(stringResource(R.string.remove_custom, repository.ownCount), stringResource(R.string.cannot_undo), { clearing = false }, onConfirm = repository::clearOwn)
     if (reporting) MissingSheet(player, repository) { reporting = false }
 }
 
@@ -454,11 +468,11 @@ private fun Languages(context: Context) {
 
 /** Rückfrage vor etwas, das sich nicht zurücknehmen lässt. */
 @Composable
-private fun Confirm(title: String, text: String, close: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+private fun Confirm(title: String, text: String, close: () -> Unit, @StringRes action: Int = R.string.delete, onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text(title) },
     text = { Text(text) },
-    confirmButton = { TextButton(onClick = { close(); onConfirm() }) { Text(stringResource(R.string.delete)) } },
+    confirmButton = { TextButton(onClick = { close(); onConfirm() }) { Text(stringResource(action)) } },
     dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
 )
 
@@ -504,7 +518,7 @@ private fun Personal(repository: Repository, settings: Settings) {
         }
         Entry(R.drawable.ic_delete, stringResource(R.string.personal_clear), null, Edge.BOTTOM) { clearing = true }
     }
-    if (clearing) Confirm(stringResource(R.string.personal_clear), stringResource(R.string.cannot_undo), { clearing = false }, learning::clear)
+    if (clearing) Confirm(stringResource(R.string.personal_clear), stringResource(R.string.cannot_undo), { clearing = false }, onConfirm = learning::clear)
 }
 
 @Composable
@@ -557,6 +571,104 @@ private fun Backup(repository: Repository) {
         }
         // Manche Dateianbieter kennen den JSON-Typ nicht, darum alle Dateien; geprüft wird der Inhalt.
         Entry(R.drawable.ic_restore, stringResource(R.string.import_), null, Edge.BOTTOM) { import.launch(arrayOf("*/*")) }
+    }
+}
+
+@StringRes
+private fun words(trouble: SyncTrouble): Int = when (trouble) {
+    SyncTrouble.OFFLINE -> R.string.sync_offline
+    SyncTrouble.AWAY -> R.string.sync_away
+    SyncTrouble.CLOCK -> R.string.sync_clock
+    SyncTrouble.CODE -> R.string.sync_code
+    SyncTrouble.PARTED -> R.string.sync_parted
+    SyncTrouble.FOREIGN -> R.string.sync_foreign
+}
+
+/** Verbundene Computer: antippen gleicht ab, lange drücken trennt. */
+@Composable
+private fun Peers() {
+    val context = LocalContext.current
+    val devices = context.devices
+    val view = devices.view
+    val trouble = view.trouble?.let { stringResource(words(it)) }
+    var connecting by rememberSaveable { mutableStateOf(false) }
+    var parting by remember { mutableStateOf<SyncDevice?>(null) }
+    Group(stringResource(R.string.devices)) {
+        view.devices.forEachIndexed { i, device ->
+            val detail = when {
+                view.busy -> stringResource(R.string.syncing)
+                trouble != null -> trouble
+                device.synced == 0L -> stringResource(R.string.synced_never)
+                else -> stringResource(R.string.synced, DateUtils.formatDateTime(context, device.synced, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
+            }
+            val part = stringResource(R.string.part)
+            Item(
+                R.drawable.ic_devices, device.name, detail, if (i == 0) Edge.TOP else Edge.MIDDLE,
+                Modifier.combinedClickable(onLongClickLabel = part, onLongClick = { parting = device }, onClick = devices::sync),
+            )
+        }
+        if (view.devices.isEmpty()) {
+            Entry(R.drawable.ic_devices, stringResource(R.string.connect_computer), trouble ?: stringResource(R.string.devices_text), Edge.ONLY) { connecting = true }
+        } else {
+            Entry(R.drawable.ic_add, stringResource(R.string.connect_computer), stringResource(R.string.devices_text), Edge.MIDDLE) { connecting = true }
+            Item(
+                R.drawable.ic_wifi, stringResource(R.string.sync_anywhere), stringResource(R.string.sync_anywhere_text), Edge.BOTTOM,
+                Modifier.toggleable(view.anywhere, role = Role.Switch, onValueChange = devices::reach), trailing = { Tick(view.anywhere) },
+            )
+        }
+    }
+    if (connecting) ConnectSheet("") { connecting = false }
+    parting?.let { device ->
+        Confirm(stringResource(R.string.part_title, device.name), stringResource(R.string.part_text), { parting = null }, R.string.part) { devices.part(device.id) }
+    }
+}
+
+/** Mit dem Computer verbinden. [link] kommt vom QR-Code; ohne ihn steht hier, wie man dazu kommt. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ConnectSheet(link: String, close: () -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val devices = context.devices
+    val view = devices.view
+    var pasted by rememberSaveable { mutableStateOf("") }
+    var started by rememberSaveable { mutableStateOf(false) }
+    val target = link.ifEmpty { pasted.trim() }
+    val before = remember { devices.view.devices.map { it.id } }
+    val new = view.devices.firstOrNull { it.id !in before || started && it.synced > 0 && !view.busy && view.trouble == null }
+    val welcome = new?.let { stringResource(R.string.connected, it.name) }
+    LaunchedEffect(welcome) {
+        if (welcome == null || !started) return@LaunchedEffect
+        Toast.makeText(context, welcome, Toast.LENGTH_SHORT).show()
+        close()
+    }
+    fun join() {
+        started = true
+        devices.join(target)
+    }
+    // Wer ablehnt, verbindet sich trotzdem: über das Internet.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { join() }
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(stringResource(R.string.connect_computer), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(if (link.isEmpty()) R.string.connect_steps else R.string.connect_confirm), style = MaterialTheme.typography.bodyLarge)
+            if (link.isEmpty()) OutlinedTextField(
+                pasted, { pasted = it.take(1000) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.connect_paste)) },
+                singleLine = true, shape = RoundedCornerShape(20.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            )
+            if (devices.needsPermission) {
+                Text(stringResource(R.string.connect_lan), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            view.trouble?.takeIf { started }?.let { Text(stringResource(words(it)), color = colors.error, style = MaterialTheme.typography.bodyLarge) }
+            Button(
+                { if (devices.needsPermission) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) else join() }, ButtonDefaults.shapes(),
+                Modifier.fillMaxWidth().height(56.dp), enabled = target.startsWith(CONNECT_LINK) && !view.busy,
+            ) { Text(stringResource(if (view.busy) R.string.syncing else R.string.connect_go)) }
+        }
     }
 }
 

@@ -9,3 +9,8 @@ serde.workspace = true
 serde_json.workspace = true
 realfft = "3.5"
 ed25519-dalek = "3.0.0"
+encoding_rs = "0.8"
+encoding_rs_io = "0.1"
+jiff = { version = "1", default-features = false, features = ["std"] }
+quick-xml = { version = "0.43", features = ["escape-html"] }
+sha2 = "0.11"

@@ -1,0 +1,13 @@
+[package]
+name = "swissecho-audio"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Ton von SwissEcho auf dem Computer: trennen, decodieren, ausgeben. Ohne Netz und ohne Fenster"
+
+[dependencies]
+cpal = "0.18"
+rtrb = "0.4"
+rubato = "5.1"
+rusty_aac = "=2.3.1"
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "ogg", "vorbis", "isomp4"] }

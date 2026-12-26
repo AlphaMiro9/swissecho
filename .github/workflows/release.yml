@@ -10,6 +10,9 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
+  pakete:
+    uses: ./.github/workflows/pakete.yml
+
   # Hier läuft fremder Code beim Bauen; darum gibt es hier weder Schlüssel noch Schreibrecht.
   build:
     needs: test
@@ -35,8 +38,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Handy und Computer erscheinen zusammen oder gar nicht.
   sign:
-    needs: build
+    needs: [build, pakete]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -45,6 +49,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: apk }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { path: dist, pattern: "[!a]*", merge-multiple: true }
       - name: Signieren
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -61,10 +67,10 @@ jobs:
           certificate="$("$apksigner" verify --print-certs "$apk")"
           echo "$certificate"
           ! grep -q "Android Debug" <<< "$certificate"
-      - name: APK ablegen
+      - name: Alles ablegen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "SwissEcho-$version.apk" --title "SwissEcho $version" --notes "$(tail -n +3 NEUES.md)" --latest
+          gh release create "$GITHUB_REF_NAME" "SwissEcho-$version.apk" dist/* --title "SwissEcho $version" --notes "$(tail -n +3 NEUES.md)" --latest

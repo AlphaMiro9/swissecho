@@ -9,7 +9,7 @@ Ohne Konto. Ohne Werbung. Ohne Tracking.
 
 <a href="https://zapstore.dev/apps/ch.swissecho"><img src="design/get-it-on-zapstore.svg" alt="SwissEcho im Zapstore holen" height="60"></a>
 
-[Als APK herunterladen](https://github.com/AlphaMiro9/swissecho/releases/latest)
+[Für Android, Linux und Windows herunterladen](https://github.com/AlphaMiro9/swissecho/releases/latest)
 
 <br>
 
@@ -29,6 +29,12 @@ Bis zu 30 Minuten im laufenden Programm. Was dir gefällt, nimmst du auf.
 
 Neue Folgen landen im Posteingang, mit Shownotes und Download für unterwegs.
 
+## Handy und Computer, ein Radio
+
+SwissEcho gibt es auch für Linux und Windows. Einmal den Code am Bildschirm scannen, und Favoriten, Podcasts und angefangene Folgen sind auf beiden Geräten gleich. Am Handy angefangen, am Computer weitergehört, direkt von Gerät zu Gerät und verschlüsselt.
+
+<div align="center"><img src="store-listing/computer/start.png" width="70%" alt="SwissEcho am Computer: die Startseite"></div>
+
 ## Überall dabei
 
 - **Zu Hause:** auf Chromecast weiterhören
@@ -43,7 +49,9 @@ Vorschläge entstehen auf deinem Gerät und bleiben dort. Du kannst sie ansehen,
 ## Gut zu wissen
 
 - **Sprachen:** Deutsch, Français, Italiano, Rumantsch, English
-- **Geräte:** Android 8 oder neuer, 64-Bit-ARM
+- **Handy:** Android 8 oder neuer, 64-Bit-ARM
+- **Linux:** `.deb` für Pop!_OS und Ubuntu ab 24.04 und Debian ab 13, Flatpak für alle anderen
+- **Windows:** Windows 10 oder 11, 64 Bit. Beim Einrichten warnt Windows vor einem unbekannten Herausgeber, weil unser Programm noch nicht signiert ist: «Weitere Informationen», dann «Trotzdem ausführen».
 - **Kosten:** keine. Ton braucht Daten; auf Wunsch spielt SwissEcho nur über WLAN.
 - **Fehlt ein Sender oder klappt etwas nicht?** [Schreib uns](https://github.com/AlphaMiro9/swissecho/issues).
 

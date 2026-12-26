@@ -446,7 +446,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     apply_programmes(&mut stations, &curation.programme);
     low::find(&mut stations, &entries, |s, url| trust.accepts(s, url));
     let built = sources::today();
-    std::fs::write(out, serde_json::to_string(&Catalog { built, stations })?)?;
+    let app = option("--app").cloned().unwrap_or_default();
+    std::fs::write(out, serde_json::to_string(&Catalog { built, stations, app })?)?;
     Ok(())
 }
 

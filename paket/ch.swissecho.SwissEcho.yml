@@ -1,0 +1,47 @@
+# Bauplan für das Flatpak; .github/workflows/release.yml macht daraus eine einzelne Datei.
+id: ch.swissecho.SwissEcho
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: swissecho
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Damit der Computer beim Radiohören und vor dem Wecker nicht einschläft.
+  - --system-talk-name=org.freedesktop.login1
+  - --own-name=org.mpris.MediaPlayer2.swissecho
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Aufnahmen landen wie überall im Ordner Musik.
+  - --filesystem=xdg-music/SwissEcho:create
+  # Farben und Schrift von COSMIC.
+  - --filesystem=xdg-config/cosmic:ro
+  - --talk-name=com.system76.CosmicSettingsDaemon
+modules:
+  - name: swissecho
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/swissecho/cargo
+    build-commands:
+      # Die Rust-Version aus rust-toolchain.toml gilt hier nicht, das Flatpak bringt seine eigene mit.
+      - rm -f rust-toolchain.toml
+      - cargo build --release --locked -p swissecho-desktop
+      - tools/einrichten.sh /app
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - .sysroot
+          - android/app/build
+          - dist
+          - target

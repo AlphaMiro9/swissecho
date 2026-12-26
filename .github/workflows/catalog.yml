@@ -20,7 +20,12 @@ jobs:
       - run: gh release download catalog --pattern catalog.json --output catalog.json || cp android/app/src/main/assets/catalog.json catalog.json
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: cargo run --release --locked -p swissecho-catalog -- catalog.json --check --shipped android/app/src/main/assets/catalog.json
+      # Die neuste Version der App reist mit, so braucht der Hinweis darauf keine eigene Anfrage.
+      - run: |
+          app="$(gh release view --json tagName --jq .tagName)"
+          cargo run --release --locked -p swissecho-catalog -- catalog.json --check --shipped android/app/src/main/assets/catalog.json --app "${app#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: catalog, path: catalog.json, if-no-files-found: error, retention-days: 7 }
 

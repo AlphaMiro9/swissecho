@@ -1,0 +1,63 @@
+# Prüft alle Rust-Bausteine: cargo deny check
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-linux-android", "x86_64-linux-android"]
+all-features = false
+
+[advisories]
+# Lücken brechen immer ab. Aufgegebene Bausteine zählen nur, wenn wir sie selbst gewählt haben.
+unmaintained = "workspace"
+
+[licenses]
+# Alles hier darf in ein Programm unter GPL-3.0-or-later. CDLA-Permissive-2.0 gilt nur für die Liste der Zertifikate.
+allow = [
+    "GPL-3.0-or-later", "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0",
+    "CDLA-Permissive-2.0", "ISC", "MPL-2.0", "Unicode-3.0", "Unlicense", "Zlib",
+]
+
+# Diese Bausteine nennen ihre Lizenz nicht selbst. Sie steht in der Datei LICENSE ihres Repos, nachgesehen am 26.12.2026.
+[[licenses.clarify]]
+crate = "cosmic-config"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "cosmic-config-derive"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "cosmic-theme"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "iced_accessibility"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "dnd"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "mime@0.1.0"
+expression = "MIT"
+license-files = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# libcosmic und was es aus angepassten Kopien holt; Cargo.lock hält jeden Stand fest.
+allow-git = [
+    "https://github.com/iced-rs/cryoglyph",
+    "https://github.com/jackpot51/rust-atomicwrites",
+    "https://github.com/wash2/accesskit",
+]
+
+[sources.allow-org]
+github = ["pop-os"]

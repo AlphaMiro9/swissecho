@@ -1,10 +1,25 @@
+pub mod alarm;
+pub mod capped;
 pub mod cast;
+pub mod charts;
 pub mod dsp;
+pub mod ear;
+pub mod favorites;
+pub mod feeds;
+pub mod library;
+pub mod map;
+pub mod notes;
+pub mod places;
+pub mod playback;
+pub mod podcasts;
+pub mod programme;
 pub mod search;
 pub mod station;
+pub mod sync;
 pub mod taste;
 pub mod update;
 
+pub use library::Library;
 pub use dsp::{Analyzer, Frame};
 pub use search::{matching, search, Filter};
 pub use station::{Catalog, Region, Station};

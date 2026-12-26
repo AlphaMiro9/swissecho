@@ -60,11 +60,15 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** Angetippte Meldung oder Sprachbefehl "spiele … auf SwissEcho". */
+    /** Angetippte Meldung, Sprachbefehl "spiele … auf SwissEcho" oder der QR-Code des Computers. */
     private fun handle(intent: Intent) {
         // Aus der Liste der letzten Apps geöffnet käme der alte Auftrag noch einmal.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.action == ACTION_INBOX) player.inboxWanted = true
+        if (intent.action == Intent.ACTION_VIEW) {
+            devices.invitation = intent.dataString?.takeIf { it.startsWith(CONNECT_LINK) }
+            return
+        }
         if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         intent.getStringExtra(SearchManager.QUERY)?.let(player::playSearch)
     }

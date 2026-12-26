@@ -1,0 +1,12 @@
+[package]
+name = "swissecho-engine"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "SwissEcho auf dem Computer ohne Fenster: nimmt Aufträge an und meldet den Zustand"
+
+[dependencies]
+swissecho-audio = { path = "../audio" }
+swissecho-core = { path = "../core" }
+tracing = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls"] }

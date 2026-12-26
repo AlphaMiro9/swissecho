@@ -23,6 +23,8 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - run: grep -q "versionName = \"${GITHUB_REF_NAME#v}\"" android/app/build.gradle.kts
+      # Die Neuerungen müssen zu dieser Version gehören; der Zapstore übernimmt sie von GitHub.
+      - run: test "$(head -1 NEUES.md)" = "# ${GITHUB_REF_NAME#v}"
       # Ohne Schlüssel trägt das APK vorerst den Debug-Schlüssel; der nächste Schritt ersetzt ihn.
       - working-directory: android
         run: ./gradlew assembleRelease --no-configuration-cache
@@ -39,6 +41,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: apk }
       - name: Signieren
@@ -63,4 +67,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "SwissEcho-$version.apk" --title "SwissEcho $version" --notes "APK herunterladen und öffnen." --latest
+          gh release create "$GITHUB_REF_NAME" "SwissEcho-$version.apk" --title "SwissEcho $version" --notes "$(tail -n +3 NEUES.md)" --latest

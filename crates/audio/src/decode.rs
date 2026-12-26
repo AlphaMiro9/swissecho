@@ -51,7 +51,8 @@ impl Read for Alone {
 }
 
 pub enum Decoder {
-    Aac(Aac),
+    // Der Decoder ist gross; so bleibt die Auswahl selbst klein.
+    Aac(Box<Aac>),
     Other(Other),
 }
 
@@ -59,7 +60,7 @@ impl Decoder {
     /// Liest schon den Anfang des Stroms, kann also auf das Netz warten.
     pub fn open(source: Source, codec: Codec) -> Result<Self, Fault> {
         Ok(match codec {
-            Codec::Aac => Decoder::Aac(Aac { source, buffer: Vec::new(), at: 0, decoder: AacDecoder::new() }),
+            Codec::Aac => Decoder::Aac(Box::new(Aac { source, buffer: Vec::new(), at: 0, decoder: AacDecoder::new() })),
             Codec::Other => Decoder::Other(Other::open(source)?),
         })
     }
@@ -268,7 +269,7 @@ mod tests {
                 while decoder.next(&mut part).is_ok() {}
             }
         }
-        assert!(matches!(Decoder::open(Box::new(io::empty()), Codec::Other), Err(_)));
+        assert!(Decoder::open(Box::new(io::empty()), Codec::Other).is_err());
     }
 
     #[test]

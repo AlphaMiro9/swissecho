@@ -10,3 +10,6 @@ swissecho-audio = { path = "../audio" }
 swissecho-core = { path = "../core" }
 tracing = "0.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+serde_json.workspace = true

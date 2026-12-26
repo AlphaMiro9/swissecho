@@ -55,6 +55,17 @@ Vorschläge entstehen auf deinem Gerät und bleiben dort. Du kannst sie ansehen,
 - **Kosten:** keine. Ton braucht Daten; auf Wunsch spielt SwissEcho nur über WLAN.
 - **Fehlt ein Sender oder klappt etwas nicht?** [Schreib uns](https://github.com/AlphaMiro9/swissecho/issues).
 
+## Code signing policy
+
+We are applying to SignPath Foundation. Current Windows builds are not signed yet. Once accepted: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [AlphaMiro9](https://github.com/AlphaMiro9)
+- Approvers: [AlphaMiro9](https://github.com/AlphaMiro9)
+
+Changes proposed by others are reviewed before merging. Every signed release is approved manually.
+
+Privacy policy: [DATENSCHUTZ.md](https://github.com/AlphaMiro9/swissecho/blob/main/DATENSCHUTZ.md)
+
 ---
 
 <sub>SwissEcho ist unabhängig und mit keinem Sender verbunden. Namen, Logos und Streams gehören den jeweiligen Sendern; wer seinen Eintrag ändern oder entfernen lassen möchte, [meldet sich](https://github.com/AlphaMiro9/swissecho/issues). Der Code steht unter der [GPL-3.0-or-later](LICENSE), Namen und Logos Dritter sind davon ausgenommen.</sub>

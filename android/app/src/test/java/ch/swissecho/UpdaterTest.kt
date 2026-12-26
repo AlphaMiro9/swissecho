@@ -1,5 +1,6 @@
 package ch.swissecho
 
+import android.content.Context
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -30,6 +31,7 @@ class UpdaterTest {
 
     @Test
     fun failuresWaitAnHourAndSuccessesADay() {
+        context.getSharedPreferences("update", Context.MODE_PRIVATE).edit().clear().commit()
         at(start, UpdateResult.FAILED)
         at(start + 1000, UpdateResult.FAILED)
         assertEquals("Nicht bei jedem Start", 1, tries)

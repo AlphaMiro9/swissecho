@@ -142,5 +142,9 @@ class SuggestionsTest {
         rule.runOnUiThread { player.browsing = r.favoriteStations().lastOrNull() ?: r.forYou(moment(), 1).first() }
         rule.waitForIdle()
         rule.onNode(hasText(shortName(stranger)) and onDial).assertExists()
+        // Auch neue Vorschläge nicht, etwa wenn gerade die neue Senderliste eintrifft.
+        rule.runOnUiThread { context.settings.genres = setOf(r.all.flatMap { it.genres }.first()) }
+        rule.waitForIdle()
+        rule.onNode(hasText(shortName(stranger)) and onDial).assertExists()
     }
 }

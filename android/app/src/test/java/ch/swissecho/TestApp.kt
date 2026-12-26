@@ -15,5 +15,7 @@ class TestApp : App() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(4))
         super.onCreate()
         shadowOf(this).declareComponentUnbindable(ComponentName(this, PlaybackService::class.java))
+        // Sonst holt die App mitten im Test die echte Senderliste aus dem Netz.
+        getSharedPreferences("update", MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).commit()
     }
 }

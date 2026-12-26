@@ -195,7 +195,7 @@ class FlowTest {
         rule.waitUntil(5000) { rule.onAllNodesWithText("zur Hütte", substring = true).fetchSemanticsNodes().size > 4 }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
-        rule.runOnUiThread { r.clearAway("https://example.org/0-1.mp3") }
+        rule.runOnUiThread { r.clearAway(feeds.episode(0, 1)) }
         rule.waitUntil(5000) { rule.onAllNodesWithText("Folge 0-1", substring = true).fetchSemanticsNodes().isEmpty() }
         rule.runOnUiThread { feeds.shows.forEach(r::toggleFollow); before.reversed().forEach(r::toggleFollow) }
     }

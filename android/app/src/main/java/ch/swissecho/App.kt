@@ -24,6 +24,10 @@ import uniffi.swissecho.Moment
 import uniffi.swissecho.Region
 import uniffi.swissecho.Station
 import uniffi.swissecho.Wish
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 
 open class App : Application() {
     val settings by lazy { Settings(this) }
@@ -38,6 +42,18 @@ open class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (unlocked) return warm()
+        // Vor dem ersten Entsperren läuft hier höchstens der Wecker; alles andere ist noch verschlüsselt.
+        val unlocking = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                unregisterReceiver(this)
+                warm()
+            }
+        }
+        ContextCompat.registerReceiver(this, unlocking, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun warm() {
         Podcasts.remember(this)
         // Der Katalog braucht einen Moment; bis die Oberfläche steht, ist er meist schon da.
         thread(name = "Katalog") { repository }
@@ -57,10 +73,10 @@ private const val HISTORY = 100
 private const val RECENT = 12
 private const val SEEN = 300
 
-/** Senderkatalog aus dem Rust-Kern, eigene Sender, Favoriten und Icons. */
 /** Längster Suchtext. */
 private const val QUERY = 100
 
+/** Senderkatalog aus dem Rust-Kern, eigene Sender, Favoriten und Icons. */
 class Repository(private val context: Context, private val settings: Settings, private val learning: Learning) {
     private val prefs = context.getSharedPreferences("swissecho", Context.MODE_PRIVATE)
     val downloaded = File(context.filesDir, "catalog.json")

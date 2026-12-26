@@ -146,6 +146,7 @@
     <string name="snooze">Rappel</string>
     <string name="alarm_stop">Arrêter</string>
     <string name="alarm_rings">Bonjour ! Ta station joue.</string>
+    <string name="alarm_rings_locked">Bonjour !</string>
     <string name="alarm_snoozing">Rappel à %1$s</string>
     <string name="alarm_once">Sonne une fois</string>
     <string name="favorite_remove">Retirer des favoris</string>

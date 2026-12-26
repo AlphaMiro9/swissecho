@@ -146,6 +146,7 @@
     <string name="snooze">Durmir anc</string>
     <string name="alarm_stop">Metter giu</string>
     <string name="alarm_rings">Bun di! Tes emettur suna.</string>
+    <string name="alarm_rings_locked">Bun di!</string>
     <string name="alarm_snoozing">Dorma fin las %1$s</string>
     <string name="alarm_once">Suna ina giada</string>
     <string name="favorite_remove">Allontanar dals favurits</string>

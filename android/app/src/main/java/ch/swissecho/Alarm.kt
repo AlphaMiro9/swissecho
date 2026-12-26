@@ -48,18 +48,28 @@ object Alarm {
     fun schedule(context: Context) {
         val settings = context.settings
         val manager = context.getSystemService(AlarmManager::class.java)
-        val fire = PendingIntent.getBroadcast(
-            context, 0, Intent(context, AlarmReceiver::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        manager.cancel(fire)
+        manager.cancel(fire(context))
+        // Ohne Wochentage läutet er einmal, auch wenn es vor dem Entsperren war.
+        if (NightWatch.rang(context) && settings.alarmDays == 0) settings.alarmEnabled = false
         if (settings.alarmSnooze != 0L && settings.alarmSnooze <= System.currentTimeMillis()) settings.alarmSnooze = 0
-        if (!settings.alarmEnabled && settings.alarmSnooze == 0L) return
+        if (!settings.alarmEnabled && settings.alarmSnooze == 0L) return NightWatch.remember(context, 0)
         val regular = if (settings.alarmEnabled) nextAlarm(settings.alarmMinutes, Calendar.getInstance(), settings.alarmDays) else Long.MAX_VALUE
         val next = if (settings.alarmSnooze > 0) minOf(regular, settings.alarmSnooze) else regular
+        NightWatch.remember(context, next, settings.alarmMinutes, if (settings.alarmEnabled) settings.alarmDays else 0)
+        set(context, next)
+    }
+
+    private fun fire(context: Context) = PendingIntent.getBroadcast(
+        context, 0, Intent(context, AlarmReceiver::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** Meldet den Wecker bei Android an, anstelle des bisherigen. */
+    internal fun set(context: Context, next: Long) {
+        val manager = context.getSystemService(AlarmManager::class.java)
         // Ohne Erlaubnis lieber einige Minuten ungenau als gar nicht.
-        if (exact(context)) manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, open(context)), fire)
-        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, fire)
+        if (exact(context)) manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, open(context)), fire(context))
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, fire(context))
     }
 
     /** Android 12 kann exakte Wecker verbieten; davor und danach darf die App es immer. */
@@ -107,23 +117,29 @@ object Alarm {
         if (context.settings.alarmSnooze == 0L) context.getSystemService(NotificationManager::class.java).cancel(NOTICE)
     }
 
+    /** Dieselbe Meldung für das Läuten vor dem Entsperren; ihre Knöpfe gehen an [NightAlarm]. */
+    internal fun nightNotice(context: Context): Notification = notice(context, context.getString(R.string.alarm_rings_locked), snoozing = false) {
+        PendingIntent.getService(context, it.hashCode(), Intent(context, NightAlarm::class.java).setAction(it), PendingIntent.FLAG_IMMUTABLE)
+    }
+
     private fun notify(context: Context, text: String, snoozing: Boolean) {
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
+        val notice = notice(context, text, snoozing) {
+            PendingIntent.getBroadcast(context, it.hashCode(), Intent(context, AlarmReceiver::class.java).setAction(it), PendingIntent.FLAG_IMMUTABLE)
+        }
+        context.getSystemService(NotificationManager::class.java).notify(NOTICE, notice)
+    }
+
+    private fun notice(context: Context, text: String, snoozing: Boolean, press: (String) -> PendingIntent): Notification {
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.alarm), NotificationManager.IMPORTANCE_HIGH).apply {
                 // Der Ton kommt vom Radio.
                 setSound(null, null)
                 enableVibration(false)
             },
         )
-        fun act(action: String, label: Int) = NotificationCompat.Action(
-            0, context.getString(label),
-            PendingIntent.getBroadcast(
-                context, action.hashCode(), Intent(context, AlarmReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
-            ),
-        )
-        val notice = NotificationCompat.Builder(context, CHANNEL)
+        fun act(action: String, label: Int) = NotificationCompat.Action(0, context.getString(label), press(action))
+        return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(context.getString(R.string.alarm))
             .setContentText(text)
@@ -135,13 +151,13 @@ object Alarm {
             .apply { if (!snoozing) addAction(act(ACTION_SNOOZE, R.string.snooze)) }
             .addAction(act(ACTION_ALARM_OFF, R.string.alarm_stop))
             .build()
-        manager.notify(NOTICE, notice)
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!context.unlocked) return NightWatch.fired(context)
         fun tell(action: String) = command(context, action)
         when (intent.action) {
             // Läuft der Dienst nicht mehr, gibt es nichts anzuhalten.

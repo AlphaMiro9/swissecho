@@ -146,6 +146,7 @@
     <string name="snooze">Schlummern</string>
     <string name="alarm_stop">Ausschalten</string>
     <string name="alarm_rings">Guten Morgen! Dein Sender läuft.</string>
+    <string name="alarm_rings_locked">Guten Morgen!</string>
     <string name="alarm_snoozing">Schlummert bis %1$s</string>
     <string name="alarm_once">Läutet einmal</string>
     <string name="favorite_remove">Aus Favoriten entfernen</string>

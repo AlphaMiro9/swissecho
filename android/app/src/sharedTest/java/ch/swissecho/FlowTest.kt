@@ -162,20 +162,54 @@ class FlowTest {
     /** Wegwischen räumt die Sender weg, schliesst aber nicht den Player; hochwischen holt sie zurück. */
     @Test
     fun dialFoldsAwayAndComesBack() {
+        rule.runOnUiThread { context.settings.dialFolded = false }
+        foldsAwayAndComesBack("dial", context.settings::dialFolded)
+    }
+
+    /** Bei Podcasts genauso, und jede Reihe merkt sich ihren eigenen Stand. */
+    @Test
+    fun episodesFoldLikeTheDial() {
+        val r = context.repository
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
-        rule.runOnUiThread { context.settings.dialFolded = false; vm.expanded = true }
-        rule.onNodeWithTag("dial").performTouchInput { swipe(center, center + Offset(0f, height * 0.8f), 200) }
-        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isEmpty() }
-        assertTrue(context.settings.dialFolded)
+        fun clip(value: Clip?) = rule.runOnUiThread {
+            val field = PlayerViewModel::class.java.getDeclaredField("clip\$delegate").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (field.get(vm) as androidx.compose.runtime.MutableState<Clip?>).value = value
+        }
+        rule.runOnUiThread {
+            context.settings.dialFolded = false
+            context.settings.episodesFolded = false
+            for (i in 1..3) r.rememberStarted(Started("falten$i", "Folge $i", "Testpodcast", "", 1_500_000))
+        }
+        clip(Clip("clip:falten3", "Folge 3", "Testpodcast", ""))
+        foldsAwayAndComesBack("episodes", context.settings::episodesFolded)
+        rule.runOnUiThread { vm.expanded = true }
+        rule.onNodeWithContentDescription(text(R.string.episodes_hide)).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("episodes").fetchSemanticsNodes().isEmpty() }
+        clip(null)
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread {
+            vm.expanded = false
+            context.settings.episodesFolded = false
+            for (i in 1..3) r.forgetStarted("falten$i")
+        }
+    }
+
+    private fun foldsAwayAndComesBack(row: String, folded: () -> Boolean) {
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        rule.runOnUiThread { vm.expanded = true }
+        rule.onNodeWithTag(row).performTouchInput { swipe(center, center + Offset(0f, height * 0.8f), 200) }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag(row).fetchSemanticsNodes().isEmpty() }
+        assertTrue(folded())
         assertTrue(vm.expanded)
         rule.onNodeWithTag("fold").performTouchInput { swipe(center, center - Offset(0f, 600f), 200) }
-        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag(row).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("fold").performClick()
-        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(5000) { rule.onAllNodesWithTag(row).fetchSemanticsNodes().isEmpty() }
         // Auch weiter oben im Player hochwischen genügt.
         rule.onNodeWithContentDescription(text(R.string.play)).performTouchInput { swipe(center, center - Offset(0f, 600f), 200) }
-        rule.waitUntil(5000) { rule.onAllNodesWithTag("dial").fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(!context.settings.dialFolded)
+        rule.waitUntil(5000) { rule.onAllNodesWithTag(row).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(!folded())
         rule.runOnUiThread { vm.expanded = false }
     }
 

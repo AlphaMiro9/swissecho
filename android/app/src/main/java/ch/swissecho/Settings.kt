@@ -76,4 +76,7 @@ class Settings(context: Context) {
 
     /** Senderwahl im Player weggewischt. */
     var dialFolded by flag("dialFolded", false)
+
+    /** Weitere Folgen im Player weggewischt. */
+    var episodesFolded by flag("episodesFolded", false)
 }

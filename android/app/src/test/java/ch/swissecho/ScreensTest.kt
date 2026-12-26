@@ -229,6 +229,9 @@ open class ScreensTest {
         rule.runOnUiThread { rule.activity.downloads.start("x4", r.started.first()) }
         set("clip", Clip("clip:x4", "Eine Folge mit einem langen Titel, der zwei Zeilen braucht", "Echo der Zeit", ""))
         shot("14-player-folge")
+        rule.onNodeWithTag("fold").performClick()
+        shot("14-player-ohne-folgen")
+        rule.onNodeWithTag("fold").performClick()
         set("clip", null)
         set("playing", false)
         rule.runOnUiThread { vm.expanded = false }

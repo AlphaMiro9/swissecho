@@ -1,9 +1,15 @@
 [package]
-name = "swissecho"
+name = "swissecho-desktop"
 version = "0.3.0"
 edition = "2024"
 license.workspace = true
 description = "Schweizer Radio für Linux und Windows"
+
+# Das Paket heisst nicht wie das Programm: Der Generator der Kotlin-Anbindung sucht die Android-Bibliothek «swissecho»
+# zuerst unter den Paketen und nähme sonst die Einstellungen von hier.
+[[bin]]
+name = "swissecho"
+path = "src/main.rs"
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

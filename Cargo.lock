@@ -5755,31 +5755,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "swissecho"
-version = "0.3.0"
-dependencies = [
- "dirs",
- "iced_test",
- "image",
- "include_dir",
- "jiff 1.1.1",
- "libcosmic",
- "open",
- "serde",
- "serde_json",
- "swissecho-core",
- "swissecho-engine",
- "sys-locale",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
- "windows 0.101.0",
- "windows-registry",
- "zbus 5.19.0",
-]
-
-[[package]]
 name = "swissecho-audio"
 version = "0.1.0"
 dependencies = [
@@ -5816,6 +5791,31 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "swissecho-desktop"
+version = "0.3.0"
+dependencies = [
+ "dirs",
+ "iced_test",
+ "image",
+ "include_dir",
+ "jiff 1.1.1",
+ "libcosmic",
+ "open",
+ "serde",
+ "serde_json",
+ "swissecho-core",
+ "swissecho-engine",
+ "sys-locale",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "windows 0.101.0",
+ "windows-registry",
+ "zbus 5.19.0",
 ]
 
 [[package]]

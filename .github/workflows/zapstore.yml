@@ -7,6 +7,11 @@ on:
     workflows: [Veröffentlichung]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      replace:
+        description: Eintrag derselben Version ersetzen, etwa nach geändertem Text auf GitHub
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,4 +32,5 @@ jobs:
         env:
           SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
           GITHUB_TOKEN: ${{ github.token }}
+          REPLACE: ${{ inputs.replace }}
         run: tools/zapstore-publish.sh

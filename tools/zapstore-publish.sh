@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Bringt die neuste Version von GitHub in den Zapstore und wartet, bis sie dort steht. Für .github/workflows/zapstore.yml;
-# braucht SIGN_WITH. Eine Version, die schon dort steht, gilt als erledigt.
+# braucht SIGN_WITH. Eine Version, die schon dort steht, gilt als erledigt;
+# mit REPLACE=true wird ihr Eintrag ersetzt.
 set -euo pipefail
 zapstore="$(dirname "$0")/zapstore.sh"
 if [ -z "${SIGN_WITH:-}" ]; then echo "::error::Das Secret ZAPSTORE_SIGN_WITH fehlt, siehe CLAUDE.md"; exit 1; fi
@@ -12,7 +13,9 @@ if [ -z "$wanted" ]; then echo "::error::Keine Version zum Veröffentlichen gefu
 
 # Erfolg steht in der normalen Ausgabe, Fehler im Fehlerkanal; auch "schon veröffentlicht" zählt dort als Fehler.
 errors=$(mktemp)
-result=$("$zapstore" publish -q --json 2> "$errors") || true
+flags=(-q --json)
+if [ "${REPLACE:-}" = true ]; then flags+=(--overwrite-release); fi
+result=$("$zapstore" publish "${flags[@]}" 2> "$errors") || true
 if [ -z "$result" ]; then result=$(grep -m1 '^{' "$errors" || echo '{}'); fi
 echo "$result" | jq .
 if ! echo "$result" | jq -e '.ok == true or .error.code == "release_already_published"' > /dev/null; then

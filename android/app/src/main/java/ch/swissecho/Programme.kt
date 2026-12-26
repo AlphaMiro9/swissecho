@@ -176,8 +176,8 @@ object Programme {
     /** Alle Sendungen eines Senders oder null, wenn sie nicht zu holen sind. */
     suspend fun shows(station: Station): List<Show>? {
         if (station.channel.isNotEmpty()) {
-            val (house, channel) = station.channel.split(':', limit = 2)
             return attempt {
+                val (house, channel) = station.channel.split(':', limit = 2)
                 json("$SRG/$house/showList/radio/alphabeticalByChannel/$channel?pageSize=200").list("showList")
                     .filter { it.optInt("numberOfEpisodes", 1) > 0 }
                     .map { Show("$house:${it.text("id")}", it.text("title"), it.text("lead").ifEmpty { it.text("description") }, small(it.text("podcastImageUrl").ifEmpty { it.text("imageUrl") })) }
@@ -190,8 +190,8 @@ object Programme {
     /** Neuste Folgen zuerst oder null, wenn sie nicht zu holen sind. Ein kleines [limit] spart Daten: Feeds sind oft mehrere Megabyte gross. */
     suspend fun episodes(show: Show, limit: Int = EPISODES): List<Episode>? {
         if (show.id.startsWith("http") || show.id.startsWith("itunes:")) return Podcasts.feedOf(show.id)?.let { feed(it, limit) }?.second
-        val (house, id) = show.id.split(':', limit = 2)
         return attempt {
+            val (house, id) = show.id.split(':', limit = 2)
             json("$SRG/$house/episodeComposition/latestByShow/radio/$id?pageSize=$limit").list("episodeList").mapNotNull { e ->
                 val media = e.list("mediaList").firstOrNull() ?: return@mapNotNull null
                 val urn = media.text("urn")

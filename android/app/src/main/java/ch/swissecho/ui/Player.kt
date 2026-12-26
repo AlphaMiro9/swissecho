@@ -183,7 +183,11 @@ fun PlayerScreen(
                     // Favoriten zuerst, danach Vorschläge passend zur Tageszeit, damit die Skala nie leer wirkt.
                     (favorites + repository.forYou(moment(), 60, repository.favorites).filter { it.id !in repository.favorites }).take(60)
                 }
-                if (player.clip != null) MoreEpisodes(player, repository) else Foldable(settings) { Dial(dial, player) }
+                // Ein Sender von anderswo (Karte, Suche) kommt dazu und bleibt, damit die Skala beim Weiterdrehen nicht springt.
+                var guest by remember(dial) { mutableStateOf<Station?>(null) }
+                player.station?.let { playing -> if (playing != guest && dial.none { it.id == playing.id }) guest = playing }
+                val shown = remember(dial, guest) { withGuest(dial, guest, repository.favoriteStations().size) }
+                if (player.clip != null) MoreEpisodes(player, repository) else Foldable(settings) { Dial(shown, player) }
             }
         }
     }
@@ -585,6 +589,13 @@ private fun Foldable(settings: Settings, content: @Composable () -> Unit) {
             }.graphicsLayer { alpha = 1f - fold.value },
         ) { content() }
     }
+}
+
+/** Reiht [guest] gleich hinter den Favoriten ein; deren Reihenfolge gehört dem Nutzer. */
+fun withGuest(stations: List<Station>, guest: Station?, favorites: Int): List<Station> {
+    if (guest == null) return stations
+    val at = favorites.coerceAtMost(stations.size)
+    return stations.take(at) + guest + stations.drop(at)
 }
 
 /** Drehskala: Unter dem Finger wechselt der Sender sofort und tickt spürbar, beim Loslassen spielt er. */

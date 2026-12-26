@@ -4,13 +4,17 @@ import android.content.Context
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import ch.swissecho.playback.CLIP
 import ch.swissecho.ui.HomeScreen
 import ch.swissecho.ui.Onboarding
+import ch.swissecho.ui.PlayerScreen
+import ch.swissecho.ui.shortName
+import ch.swissecho.visuals.AudioFrame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -117,5 +124,23 @@ class SuggestionsTest {
         assertEquals("https://a/1.mp3", r.lastClip)
         r.lastStation = r.all.first()
         assertEquals(null, r.lastClip)
+    }
+
+    /** Auch ein Sender, der weder Favorit noch Vorschlag ist, steht beim Hören ausgewählt auf der Skala und bleibt dort. */
+    @Test
+    fun dialShowsThePlayingStationEvenIfItIsNoFavorite() {
+        val r = context.repository
+        val player = PlayerViewModel(rule.activity.application)
+        val offered = r.favorites + r.forYou(moment(), 60, r.favorites).map { it.id }
+        val stranger = r.all.last { it.id !in offered }
+        player.browsing = stranger
+        val frame = mutableStateOf(AudioFrame())
+        rule.setContent { PlayerScreen(player, r, context.settings, frame, {}, {}, Modifier) }
+        val onDial = hasAnyAncestor(hasTestTag("dial"))
+        rule.onNode(isSelected() and onDial).assertIsDisplayed()
+        // Weiterdrehen nimmt ihn nicht weg, sonst spränge die Skala unter dem Finger.
+        rule.runOnUiThread { player.browsing = r.favoriteStations().lastOrNull() ?: r.forYou(moment(), 1).first() }
+        rule.waitForIdle()
+        rule.onNode(hasText(shortName(stranger)) and onDial).assertExists()
     }
 }

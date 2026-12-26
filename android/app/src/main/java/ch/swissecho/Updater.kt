@@ -8,6 +8,7 @@ import uniffi.swissecho.verifyCatalog
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
 
 enum class UpdateResult { UPDATED, FAILED }
 
@@ -30,6 +31,12 @@ object Updater {
         if (fetch() == UpdateResult.UPDATED) prefs.edit().putLong("checked", now).apply()
     }
 
+    /** Ein Datum in der Zukunft sperrte alle späteren Kataloge aus; zwei Tage Spielraum für falsch gestellte Uhren. */
+    internal fun newer(built: String, current: String, today: LocalDate = LocalDate.now()): Boolean {
+        val date = runCatching { LocalDate.parse(built) }.getOrNull() ?: return false
+        return built >= current && date <= today.plusDays(2)
+    }
+
     suspend fun run(context: Context): UpdateResult {
         val repository = context.repository
         val ok = withContext(Dispatchers.IO) {
@@ -41,7 +48,7 @@ object Updater {
                 val size = next.search("", null, null, null).size
                 check(size * 10 >= (repository.all.size - repository.ownCount) * 9) { "zu wenige Sender: $size" }
                 // Ein älterer, gültig signierter Stand soll keinen neueren ersetzen.
-                check(next.built() >= repository.built) { "veraltet" }
+                check(newer(next.built(), repository.built)) { "veraltet" }
                 val part = File(repository.downloaded.path + ".part")
                 part.writeBytes(data)
                 check(part.renameTo(repository.downloaded))

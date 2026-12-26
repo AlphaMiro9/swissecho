@@ -17,6 +17,8 @@ codegen-units = 1
 # Nur die Klanganalyse rechnet dauernd.
 [profile.android]
 inherits = "release"
+# Gradle kürzt nur, wenn genau sein eigenes NDK da ist.
+strip = true
 
 [profile.android.package."*"]
 opt-level = "z"

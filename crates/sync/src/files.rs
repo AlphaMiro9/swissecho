@@ -20,7 +20,14 @@ const MOST: usize = 5_000;
 
 /// Ob es gerade ohne Relay geht.
 pub fn straight(line: &Connection) -> bool {
-    line.paths().iter().any(|path| path.is_selected() && path.is_ip())
+    without_relay(line.paths().iter().map(|path| (path.is_selected(), path.is_ip())))
+}
+
+/// Jeder Weg sagt, ob er gewählt ist und ob er direkt geht. Die Wahl steht manchmal erst nach Sekunden fest;
+/// kennt die Leitung nur direkte Wege, kann aber schon vorher nichts über ein Relay gehen.
+fn without_relay(paths: impl Iterator<Item = (bool, bool)>) -> bool {
+    let paths: Vec<_> = paths.collect();
+    paths.contains(&(true, true)) || (!paths.is_empty() && paths.iter().all(|(_, ip)| *ip))
 }
 
 /// Ob die Geräte direkt miteinander reden. Über ein Relay gehen keine Dateien: Es gehört allen.
@@ -126,4 +133,19 @@ async fn take(rx: &mut RecvStream, part: &Path, size: u64, go: &impl Fn() -> boo
     }
     block_in_place(|| file.sync_all())?;
     Ok(got == size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direct_way_counts_before_it_is_chosen() {
+        let way = |paths: &[(bool, bool)]| without_relay(paths.iter().copied());
+        assert!(way(&[(false, true)]));
+        assert!(way(&[(true, true), (false, false)]));
+        assert!(!way(&[(false, true), (true, false)]), "über das Relay");
+        assert!(!way(&[(false, true), (false, false)]), "noch offen");
+        assert!(!way(&[]));
+    }
 }

@@ -216,6 +216,8 @@ pub enum Message {
     Set(Change),
     Map(View),
     MapSearch(String),
+    /// Kommt nur unter Wayland.
+    #[cfg_attr(windows, allow(dead_code))]
     Pinch(f32),
     /// Eine Adresse oder Datei mit dem Programm öffnen, das dafür zuständig ist.
     Show(String),

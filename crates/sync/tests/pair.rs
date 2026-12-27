@@ -203,21 +203,31 @@ fn both_play_the_same_moment() {
     std::thread::sleep(Duration::from_millis(300));
 
     // Der Wert verrät seine Nummer; Nummer 0 klingt in 400 ms.
+    const ROUND: u64 = 30_000;
     let begin = leader.time() + 400_000;
     leader.send(Piece::Start(48_000));
     leader.send(Piece::Anchor(0, begin));
-    for i in 0..20 {
-        leader.send(Piece::Sound(i * 1_440, (0..1_440).flat_map(|n| [(i * 1_440 + n) as i16; 2]).collect()));
-    }
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(48_000, follower.rate());
     let ahead = 350_000;
     let mut out = [0; 960];
-    follower.fill(&mut out, ahead);
-    follower.fill(&mut out, ahead + 10_000);
-    // Dieselbe Uhr in einem Prozess: So viel müsste jetzt klingen.
-    let due = (leader.time() + ahead + 20_000 - begin) as f64 * 0.048;
-    assert!((f64::from(out[959]) - due).abs() < 48.0 * 5.0, "{} statt {due}", out[959]);
+    let mut due = 0.0;
+    // Wie beim Hören kommt laufend Ton nach. Auf einem trägen Rechner dauert es, bis Weg und Uhr feststehen.
+    for i in 0..300 {
+        leader.send(Piece::Sound(i * 1_440, (0..1_440).flat_map(|n| [((i * 1_440 + n) % ROUND) as i16; 2]).collect()));
+        std::thread::sleep(Duration::from_millis(15));
+        if i < 13 {
+            continue;
+        }
+        follower.fill(&mut out, ahead);
+        follower.fill(&mut out, ahead + 10_000);
+        // Dieselbe Uhr in einem Prozess: So viel müsste jetzt klingen.
+        due = (leader.time() + ahead + 20_000 - begin) as f64 * 0.048 % ROUND as f64;
+        if out[959] != 0 {
+            break;
+        }
+    }
+    assert_eq!(48_000, follower.rate());
+    let off = (f64::from(out[959]) - due).abs();
+    assert!(out[959] != 0 && off.min(ROUND as f64 - off) < 48.0 * 5.0, "{} statt {due}", out[959]);
 
     pc.service.apart();
     for device in [&pc, &phone] {

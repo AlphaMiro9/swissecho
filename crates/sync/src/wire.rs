@@ -4,7 +4,7 @@ use std::time::Duration;
 use iroh::endpoint::{RecvStream, SendStream};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use swissecho_core::sync::Entries;
+use swissecho_core::sync::{Choice, Entries};
 
 /// Grösser ist kein Bestand.
 const LARGEST: usize = 8 << 20;
@@ -22,6 +22,9 @@ pub struct Hello {
     /// Nur beim Verbinden: die Zahl aus dem QR-Code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<String>,
+    /// Fehlt bei Apps vor 1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<Choice>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -101,7 +101,7 @@ fn every_station_plays() {
                 loop {
                     let Some(station) = queue.lock().unwrap().next() else { return };
                     let (send, states) = channel();
-                    let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+                    let speaker = |_, _| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
                     let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
                     let start = Instant::now();
                     engine.send(Command::Play(Box::new(station.clone())));
@@ -146,7 +146,7 @@ fn popular_episodes_play_and_jump() {
                     return failed.lock().unwrap().push(format!("{}: keine Folge", show.title));
                 };
                 let (send, states) = channel();
-                let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+                let speaker = |_, _| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
                 let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
                 let wait = |from: u32| {
                     let start = Instant::now();
@@ -192,7 +192,7 @@ fn a_real_receiver_takes_over_and_gives_back() {
     println!("gefunden nach {} ms: {device:?}", start.elapsed().as_millis());
 
     let (send, states) = channel();
-    let speaker = |_| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+    let speaker = |_, _| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
     let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
     let wait = |what: &str, test: &dyn Fn(&Snapshot) -> bool| {
         let start = Instant::now();

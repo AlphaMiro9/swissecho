@@ -55,12 +55,87 @@ pub struct Entry {
 
 pub type Entries = BTreeMap<String, Entry>;
 
+/// Was die Geräte untereinander abgleichen. Die Wahl gilt für alle verbundenen Geräte; die spätere gewinnt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub stamp: Stamp,
+    /// Favoriten mit Gruppen, eigene Sender, Region und Musikrichtungen.
+    pub stations: bool,
+    pub titles: bool,
+    /// Abos, «Weiterhören» und was gehört ist.
+    pub podcasts: bool,
+    /// Geladene Folgen und Aufnahmen. Von Haus aus nicht: Sie brauchen viel Platz.
+    pub files: bool,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Choice { stamp: Stamp::default(), stations: true, titles: true, podcasts: true, files: false }
+    }
+}
+
+impl Choice {
+    fn covers(&self, kind: &str) -> bool {
+        match kind {
+            FAVORITE | ORDER | OWN | REGION | GENRES => self.stations,
+            TITLE => self.titles,
+            SHOW | EPISODE | SEEN_KEY | CLEARED => self.podcasts,
+            _ => true,
+        }
+    }
+
+    fn same(&self, other: &Choice) -> bool {
+        Choice { stamp: other.stamp, ..*self } == *other
+    }
+}
+
+/// Eine Datei, die ein Gerät anbietet: eine geladene Folge oder eine Aufnahme.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parcel {
+    /// Name der Aufnahme mit Endung; bei Folgen leer.
+    #[serde(default)]
+    pub name: String,
+    pub size: u64,
+    /// Kennung und Angaben der Folge; fehlt bei Aufnahmen.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Started>,
+}
+
+/// Endungen, die eine Aufnahme haben kann.
+const SOUNDS: [&str; 7] = ["m4a", "aac", "mp3", "ogg", "opus", "flac", "ts"];
+/// Grösser ist keine Folge und keine Aufnahme.
+const HEAVY: u64 = 4 << 30;
+/// So viele Dateien merkt sich ein Gerät als schon gehabt.
+const HAD: usize = 2_000;
+
+impl Parcel {
+    /// Woran beide Geräte dieselbe Datei erkennen.
+    pub fn key(&self) -> &str {
+        self.entry.as_ref().map_or(&self.name, |e| &e.url)
+    }
+
+    /// Der Name kommt von aussen und wird hier zu einer Datei: kein Weg in einen anderen Ordner.
+    fn sound(&self) -> bool {
+        let plain = |name: &str| {
+            let end = name.rsplit_once('.').map(|(stem, end)| !stem.trim().is_empty() && SOUNDS.contains(&end));
+            end == Some(true) && name.len() <= 200 && !name.starts_with('.') && !name.contains(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c))
+        };
+        self.size > 0 && self.size <= HEAVY && self.entry.as_ref().map_or_else(|| plain(&self.name), |e| address(&e.url) && e.url.len() <= KEY)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ledger {
     /// Unterscheidet die Geräte bei gleicher Zeit.
     device: u32,
     last: Stamp,
+    choice: Choice,
+    /// Dateien, die hier liegen oder einmal lagen.
+    had: Vec<String>,
     entries: Entries,
 }
 
@@ -155,6 +230,47 @@ impl Ledger {
         self.last
     }
 
+    pub fn choice(&self) -> Choice {
+        self.choice
+    }
+
+    /// Der Nutzer hat neu gewählt.
+    pub fn choose(&mut self, choice: Choice, now: i64) {
+        let stamp = self.tick(now);
+        self.switch(Choice { stamp, ..choice });
+    }
+
+    /// Einigt sich mit der Wahl des anderen Geräts. Meldet, ob sie verschieden waren; dann wird nur zusammengelegt.
+    pub fn agree(&mut self, theirs: Choice, now: i64) -> bool {
+        let differs = !theirs.same(&self.choice);
+        if theirs.stamp > self.choice.stamp && theirs.stamp.0 <= now + AHEAD {
+            self.switch(theirs);
+        }
+        differs
+    }
+
+    /// Was von den Angeboten des anderen Geräts hier noch nie lag. Wer eine Datei löscht, bekommt sie darum nicht wieder,
+    /// und auf dem anderen Gerät bleibt sie.
+    pub fn missing(&mut self, mine: &[Parcel], theirs: Vec<Parcel>) -> Vec<Parcel> {
+        mine.iter().for_each(|parcel| self.got(parcel.key()));
+        theirs.into_iter().filter(|p| p.sound() && !self.had.iter().any(|key| key == p.key())).collect()
+    }
+
+    /// Diese Datei liegt nun hier.
+    pub fn got(&mut self, key: &str) {
+        if !self.had.iter().any(|known| known == key) {
+            self.had.push(key.to_owned());
+            let over = self.had.len().saturating_sub(HAD);
+            self.had.drain(..over);
+        }
+    }
+
+    fn switch(&mut self, new: Choice) {
+        let old = std::mem::replace(&mut self.choice, new);
+        // Was wechselt, beginnt von vorn: Eingeschaltet soll es zusammenkommen, nicht nachträglich löschen.
+        self.entries.retain(|key, _| old.covers(split(key).0) && new.covers(split(key).0));
+    }
+
     /// Trägt nach, was sich seit dem letzten Mal geändert hat, und meldet, ob es etwas war.
     pub fn note(&mut self, shared: &Shared, now: i64) -> bool {
         // Ging die eigene Uhr einmal weit vor, lehnten die anderen Geräte sonst alles ab.
@@ -165,7 +281,8 @@ impl Ledger {
         let before = self.entries.len();
         self.entries.retain(|_, e| e.value.is_some() || now - e.stamp.0 < MEMORY);
         let mut changed = before != self.entries.len();
-        let facts = facts(shared);
+        let mut facts = facts(shared);
+        facts.retain(|(key, _)| self.choice.covers(split(key).0));
         for (key, value) in &facts {
             if self.entries.get(key).and_then(|e| e.value.as_ref()) != Some(value) {
                 let stamp = self.tick(now);
@@ -244,7 +361,7 @@ impl Ledger {
             }
         }
         // Ab hier kann nichts mehr scheitern.
-        for (key, new) in theirs {
+        for (key, new) in theirs.into_iter().filter(|(key, _)| self.choice.covers(split(key).0)).collect::<Vec<_>>() {
             // Auch die eigene Uhr rückt vor, sonst verlöre die nächste Änderung hier gegen die gerade gelesene.
             self.last = self.last.max(new.stamp);
             let Some(old) = self.entries.get(&key) else {
@@ -283,8 +400,8 @@ impl Ledger {
         groups
     }
 
-    /// Der gemeinsame Bestand nach diesem Buch.
-    pub fn shared(&self) -> Shared {
+    /// Der gemeinsame Bestand nach diesem Buch. Was nicht abgeglichen wird, bleibt wie in `here`.
+    pub fn shared(&self, here: &Shared) -> Shared {
         // Das zuletzt Geänderte zuerst.
         fn late<'a, T>(ledger: &'a Ledger, kind: &'a str, make: impl Fn(&str, &Value) -> Option<T>) -> Vec<T> {
             let mut list: Vec<_> = ledger.of(kind).collect();
@@ -297,7 +414,7 @@ impl Ledger {
         let mut saved = late(self, TITLE, |title, v| read::<(i64, String)>(v).map(|(time, station)| Played { time, station, title: title.into() }));
         saved.sort_by_key(|p| Reverse(p.time));
         let single = |key: &str| self.entries.get(key).and_then(|e| e.value.as_ref());
-        Shared {
+        let all = Shared {
             groups: self.groups(),
             own,
             saved,
@@ -307,7 +424,12 @@ impl Ledger {
             cleared: early(late(self, CLEARED, |url, _| Some(url.into()))),
             region: single(REGION).and_then(Value::as_str).unwrap_or_default().into(),
             genres: single(GENRES).and_then(read).unwrap_or_default(),
-        }
+        };
+        let here = here.clone();
+        let Choice { stations, titles, podcasts, .. } = self.choice;
+        let (groups, own, region, genres) = if stations { (all.groups, all.own, all.region, all.genres) } else { (here.groups, here.own, here.region, here.genres) };
+        let (podcasts, started, seen, cleared) = if podcasts { (all.podcasts, all.started, all.seen, all.cleared) } else { (here.podcasts, here.started, here.seen, here.cleared) };
+        Shared { groups, own, region, genres, podcasts, started, seen, cleared, saved: if titles { all.saved } else { here.saved } }
     }
 }
 
@@ -377,6 +499,37 @@ mod tests {
         library: Library,
     }
 
+    #[test]
+    fn what_is_switched_off_stays_apart_and_comes_together_again() {
+        let (mut a, mut b) = (Device::new(1), Device::new(2));
+        a.library.toggle_favorite("a");
+        b.library.toggle_favorite("b");
+        a.library.toggle_saved(Played { time: 1, station: "S".into(), title: "A".into() });
+        b.ledger.choose(Choice { titles: false, ..Default::default() }, NOW);
+        meet(&mut a, &mut b, true, (NOW + 1, NOW + 1));
+        assert!(!a.ledger.choice().titles, "die Wahl gilt für beide");
+        assert!(a.library.is_favorite("b") && b.library.is_favorite("a"));
+        assert!(b.library.saved.is_empty() && a.library.saved.len() == 1, "hier bleibt, was hier war");
+        // Inzwischen auf beiden Seiten etwas: Nach dem Einschalten haben beide alles.
+        b.library.toggle_saved(Played { time: 2, station: "S".into(), title: "B".into() });
+        a.ledger.choose(Choice::default(), NOW + 2);
+        meet(&mut b, &mut a, false, (NOW + 3, NOW + 3));
+        assert_eq!((2, 2), (a.library.saved.len(), b.library.saved.len()));
+    }
+
+    #[test]
+    fn files_travel_once_and_only_as_files() {
+        let song = |name: &str| Parcel { name: name.into(), size: 5, id: String::new(), entry: None };
+        let mut book = Ledger::new(1);
+        let theirs = || vec![song("a.m4a"), song("b.mp3"), song("../b.mp3"), song("b.sh"), song(".m4a"), Parcel { size: 0, ..song("leer.aac") }];
+        assert_eq!(vec![song("b.mp3")], book.missing(&[song("a.m4a")], theirs()));
+        book.got("b.mp3");
+        // Hier inzwischen gelöscht: Sie kommen nicht zurück.
+        assert!(book.missing(&[], theirs()).is_empty());
+        let clip = |url: &str| Parcel { entry: Some(Started { url: url.into(), ..Default::default() }), ..song("") };
+        assert_eq!(1, book.missing(&[], vec![clip("https://a.ch/1.mp3"), clip("file:///etc/passwd")]).len());
+    }
+
     impl Device {
         fn new(id: u32) -> Self {
             Device { ledger: Ledger::new(id), library: Library::default() }
@@ -389,6 +542,8 @@ mod tests {
 
     /// Genau das, was über die Leitung geht, für beide Uhren einzeln.
     fn meet(a: &mut Device, b: &mut Device, first: bool, (at, bt): (i64, i64)) {
+        let (a_wants, b_wants) = (a.ledger.choice(), b.ledger.choice());
+        let first = a.ledger.agree(b_wants, at) | b.ledger.agree(a_wants, bt) | first;
         a.note(at);
         b.note(bt);
         let (from_a, from_b) = (a.ledger.differing(&b.ledger.shelves()), b.ledger.differing(&a.ledger.shelves()));
@@ -397,7 +552,7 @@ mod tests {
         a.ledger.merge(post(from_b), first, at).unwrap();
         b.ledger.merge(post(from_a), first, bt).unwrap();
         for device in [a, b] {
-            device.library.share(device.ledger.shared(), |_| None);
+            device.library.share(device.ledger.shared(&device.library.shared()), |_| None);
         }
     }
 
@@ -581,7 +736,7 @@ mod tests {
                             b.note(now + skew[high]);
                             let sent = a.ledger.differing(&b.ledger.shelves());
                             b.ledger.merge(sent, first, now + skew[high]).unwrap();
-                            b.library.share(b.ledger.shared(), |_| None);
+                            b.library.share(b.ledger.shared(&b.library.shared()), |_| None);
                         } else {
                             met.insert((low, high));
                             meet(a, b, first, (now + skew[low], now + skew[high]));

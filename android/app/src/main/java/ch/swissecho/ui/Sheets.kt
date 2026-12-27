@@ -6,6 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import ch.swissecho.devices
+import ch.swissecho.playback.pickSpeaker
+import ch.swissecho.playback.systemPicksSpeaker
+import uniffi.swissecho.DuetSide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -198,6 +206,23 @@ fun SleepSheet(player: PlayerViewModel, close: () -> Unit) {
 fun CastSheet(player: PlayerViewModel, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close) {
         Column(Modifier.padding(bottom = 24.dp)) {
+            val devices = LocalContext.current.devices
+            val side = devices.side
+            if (player.castName.isNotEmpty() && side != null) {
+                SheetTitle(stringResource(R.string.duet_with, player.castName))
+                Text(stringResource(R.string.duet_text), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for ((one, label) in listOf(DuetSide.BOTH to R.string.duet_both, DuetSide.LEFT to R.string.duet_left, DuetSide.RIGHT to R.string.duet_right)) {
+                    Row(
+                        Modifier.fillMaxWidth().selectable(side == one, role = Role.RadioButton) { devices.choose(one) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+                    ) {
+                        RadioButton(side == one, null)
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Entry(R.drawable.ic_cast, stringResource(R.string.duet_end)) { player.castTo(null); close() }
+                return@Column
+            }
             if (player.castName.isNotEmpty()) {
                 SheetTitle(stringResource(R.string.cast_on, player.castName))
                 Entry(R.drawable.ic_cast, stringResource(R.string.cast_back)) { player.castTo(null); close() }
@@ -206,10 +231,21 @@ fun CastSheet(player: PlayerViewModel, close: () -> Unit) {
             val context = LocalContext.current
             var found by remember { mutableStateOf(emptyList<Speaker>()) }
             DisposableEffect(Unit) {
-                val search = SpeakerSearch(context) { found = it }
-                onDispose { search.stop() }
+                val search = if (systemPicksSpeaker) null else SpeakerSearch(context) { found = it }
+                onDispose { search?.stop() }
             }
-            SheetTitle(stringResource(R.string.cast))
+            SheetTitle(stringResource(if (devices.view.devices.isEmpty()) R.string.cast else R.string.cast_where))
+            // Verbundene Geräte zuerst: Sie müssen nicht erst gefunden werden.
+            for (device in devices.view.devices) {
+                Entry(R.drawable.ic_devices, stringResource(R.string.duet_with, device.name)) { devices.playTogether(device.id); close() }
+            }
+            if (systemPicksSpeaker) {
+                Entry(R.drawable.ic_cast, stringResource(R.string.cast_pick)) {
+                    pickSpeaker(context, player::castTo) { Toast.makeText(context, R.string.cast_failed, Toast.LENGTH_SHORT).show() }
+                    close()
+                }
+                return@Column
+            }
             found.forEach { speaker -> Entry(R.drawable.ic_cast, speaker.name) { player.castTo(speaker); close() } }
             if (found.isEmpty()) {
                 Text(stringResource(R.string.cast_searching), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)

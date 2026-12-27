@@ -75,7 +75,7 @@ impl Voice {
     pub fn drain(&mut self, speaker: &mut dyn Speaker, meter: &mut Meter) -> bool {
         if !self.ready.is_empty() {
             let done = speaker.push(&self.ready);
-            meter.hear(&self.ready[..done], speaker.rate());
+            meter.hear(&self.ready[..done], speaker.rate(), speaker.lead());
             self.ready.drain(..done);
             if !self.ready.is_empty() {
                 self.fed = Instant::now();

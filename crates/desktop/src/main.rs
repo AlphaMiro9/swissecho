@@ -5,6 +5,7 @@
 #[cfg(any(windows, test))]
 mod appearance;
 mod discover;
+mod duet;
 mod favorites;
 mod finger;
 mod home;

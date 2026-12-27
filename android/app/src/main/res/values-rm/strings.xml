@@ -225,6 +225,7 @@
     <string name="topic_tech">Tecnologia</string>
     <string name="retry">Empruvar danovamain</string>
     <string name="cast">Far ir sin Chromecast</string>
+    <string name="cast_where">Nua duai i sunar?</string>
     <string name="cast_on">Va sin %s</string>
     <string name="cast_searching">Tschertga apparats en tes WLAN …</string>
     <string name="cast_hint">È l’apparat envidà ed en il medem WLAN?</string>
@@ -232,6 +233,15 @@
     <string name="cast_ended">%s è deconnectà</string>
     <string name="cast_unsupported">Registraziuns van mo sin il telefonin</string>
     <string name="cast_failed">Tscherna da l’apparat betg pussaivla uss</string>
+    <string name="cast_pick">Tscherner in Chromecast</string>
+    <string name="duet_with">Ensemen cun %s</string>
+    <string name="duet_text">Il tun vegn a medem temp dad omadus apparats.</string>
+    <string name="duet_both">Omadus sunan tut</string>
+    <string name="duet_left">Telefonin a sanestra, computer a dretga</string>
+    <string name="duet_right">Computer a sanestra, telefonin a dretga</string>
+    <string name="duet_end">Sunar puspè mintgin per sasez</string>
+    <string name="duet_ended">%s na suna betg pli cun</string>
+    <string name="duet_failed">%s n’è actualmain betg cuntanschibel. Omadus dovran la medema rait WLAN, e SwissEcho sto esser avert là.</string>
     <string name="devices">Apparats</string>
     <string name="devices_text">Favurits, podcasts e titels memorisads èn sin omadus tuttina. Criptà e senza conto.</string>
     <string name="synced">Ultima sincronisaziun: %1$s</string>
@@ -259,6 +269,20 @@
     <string name="connect_confirm">Collia mo, sche ti vesas quest code gist ussa sin tes agen computer.</string>
     <string name="connect_lan">Android dumonda gist per apparats en la vischinanza. Cun questa lubientscha sa chattan omadus en il WLAN. Senza ella va quai mo sur l\'internet.</string>
     <string name="connect_go">Colliar</string>
+    <string name="connected_text">Omadus apparats restan ussa sin il medem stadi. Tscherna tge che tutga latiers.</string>
+    <string name="finished">Finì</string>
+    <string name="sync_what">Tge che vegn sincronisà</string>
+    <string name="sync_what_text">Vala per tut ils apparats colliads.</string>
+    <string name="sync_stations">Favurits ed agens emetturs</string>
+    <string name="sync_titles">Titels memorisads</string>
+    <string name="sync_podcasts">Podcasts e posiziuns da tadlar</string>
+    <string name="sync_files">Episodas chargiadas e registraziuns</string>
+    <string name="sync_files_text">Els van directamain d\'apparat ad apparat e dovran plazza sin omadus. Sche ti stizzas ina datoteca, resta ella sin l\'auter apparat.</string>
+    <string name="sync_trading">Transferescha datotecas …</string>
+    <string name="pair_title">Era al computer?</string>
+    <string name="pair_text">SwissEcho datti era per Linux e Windows. Collia ils dus, lura has ti dapertut ils medems favurits e cuntinueschas cun tadlar podcasts là nua che ti has chalà. Senza conto.</string>
+    <string name="pair_no">Na, grazia</string>
+    <string name="pair_hint">Ti chattas quai pli tard en ils parameters sut «Apparats».</string>
     <string name="new_version">La versiun %1$s è qua</string>
     <string name="new_version_text">Guardar e chargiar giu sin GitHub</string>
 </resources>

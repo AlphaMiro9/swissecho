@@ -163,7 +163,7 @@ pub fn hashed(url: &str) -> String {
 }
 
 /// Name der Datei einer Folge.
-fn file(url: &str) -> String {
+pub fn file(url: &str) -> String {
     let end = url.split(['?', '#']).next().and_then(|path| path.rsplit('/').next()?.rsplit_once('.')).map(|(_, end)| end.to_ascii_lowercase());
     let end = end.filter(|end| ["mp3", "m4a", "mp4", "aac", "ogg", "opus", "wav"].contains(&end.as_str())).unwrap_or("mp3".into());
     format!("{}.{end}", hashed(url))
@@ -334,7 +334,7 @@ impl State {
         vec![Action::Shows(Box::new(station))]
     }
 
-    fn play_item(&mut self, mut item: Item) -> Vec<Action> {
+    pub fn play_item(&mut self, mut item: Item) -> Vec<Action> {
         // Wer aus «Weiterhören» startet, soll trotzdem lesen können, worum es geht.
         if let Some(full) = self.shows.episodes.get(&item.show.id).and_then(Load::ready).and_then(|list| list.iter().find(|e| e.key() == item.episode.key())) {
             item.episode = full.clone();

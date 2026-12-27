@@ -141,7 +141,7 @@ fn setup(fails: usize, lost: bool) -> Setup {
     let engine = Engine::with(
         places,
         move |s| drop(send.send(s)),
-        move |_| {
+        move |_, _| {
             let n = o.fetch_add(1, Ordering::Relaxed);
             (n >= fails).then(|| {
                 Box::new(Fake { start: Instant::now(), taken: 0, heard: h.clone(), lost: lost && n == 0 }) as Box<dyn Speaker>

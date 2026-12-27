@@ -225,6 +225,7 @@
     <string name="topic_tech">Tecnologia</string>
     <string name="retry">Riprova</string>
     <string name="cast">Riproduci su Chromecast</string>
+    <string name="cast_where">Dove ascoltare?</string>
     <string name="cast_on">In riproduzione su %s</string>
     <string name="cast_searching">Cerco dispositivi nella tua rete Wi-Fi…</string>
     <string name="cast_hint">Il dispositivo è acceso e nella stessa rete Wi-Fi?</string>
@@ -232,6 +233,15 @@
     <string name="cast_ended">%s è disconnesso</string>
     <string name="cast_unsupported">Le registrazioni si ascoltano solo sul telefono</string>
     <string name="cast_failed">Scelta del dispositivo al momento non possibile</string>
+    <string name="cast_pick">Scegli un Chromecast</string>
+    <string name="duet_with">Insieme a %s</string>
+    <string name="duet_text">L’audio esce da entrambi i dispositivi insieme.</string>
+    <string name="duet_both">Entrambi suonano tutto</string>
+    <string name="duet_left">Telefono a sinistra, computer a destra</string>
+    <string name="duet_right">Computer a sinistra, telefono a destra</string>
+    <string name="duet_end">Suona di nuovo da solo</string>
+    <string name="duet_ended">%s non suona più insieme</string>
+    <string name="duet_failed">%s non è raggiungibile al momento. Servono la stessa rete Wi-Fi e SwissEcho aperto anche lì.</string>
     <string name="devices">Dispositivi</string>
     <string name="devices_text">Preferiti, podcast e titoli salvati restano uguali su entrambi. Cifrato e senza account.</string>
     <string name="synced">Ultima sincronizzazione: %1$s</string>
@@ -259,6 +269,20 @@
     <string name="connect_confirm">Collega solo se vedi questo codice adesso sul tuo computer.</string>
     <string name="connect_lan">Android chiederà dei dispositivi nelle vicinanze. Con questa autorizzazione i due si trovano nel Wi-Fi. Senza, funziona solo via Internet.</string>
     <string name="connect_go">Collega</string>
+    <string name="connected_text">Da ora i due dispositivi restano allineati. Scegli cosa includere.</string>
+    <string name="finished">Fatto</string>
+    <string name="sync_what">Cosa viene sincronizzato</string>
+    <string name="sync_what_text">Vale per tutti i dispositivi collegati.</string>
+    <string name="sync_stations">Preferiti e stazioni personali</string>
+    <string name="sync_titles">Titoli salvati</string>
+    <string name="sync_podcasts">Podcast e punti di ascolto</string>
+    <string name="sync_files">Episodi scaricati e registrazioni</string>
+    <string name="sync_files_text">Passano direttamente da un dispositivo all\'altro e occupano spazio su entrambi. Un file eliminato resta sull\'altro dispositivo.</string>
+    <string name="sync_trading">Trasferimento di file …</string>
+    <string name="pair_title">Anche sul computer?</string>
+    <string name="pair_text">SwissEcho c\'è anche per Linux e Windows. Collega i due: ritrovi ovunque i tuoi preferiti e riprendi i podcast da dove eri rimasto. Senza account.</string>
+    <string name="pair_no">No, grazie</string>
+    <string name="pair_hint">Lo trovi più tardi nelle impostazioni, alla voce «Dispositivi».</string>
     <string name="new_version">È arrivata la versione %1$s</string>
     <string name="new_version_text">Guarda e scarica su GitHub</string>
 </resources>

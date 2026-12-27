@@ -28,6 +28,9 @@ pub struct Texts {
     pub connect_text: &'static str,
     pub connect_note: &'static str,
     pub connect_new: &'static str,
+    /// Titel des Vorschlags; auf dem Handy heisst er `pair_title`.
+    pub pair_phone: &'static str,
+    pub pair_phone_text: &'static str,
     pub copy_link: &'static str,
     pub copied: &'static str,
     pub rail_show: &'static str,
@@ -98,6 +101,8 @@ static DE: Texts = Texts {
     connect_text: "Öffne SwissEcho am Handy, wähle in den Einstellungen «Computer verbinden» und richte die Kamera auf den Code. Am Handy muss die neuste Version installiert sein.",
     connect_note: "Der Code gilt einmal und fünf Minuten lang.",
     connect_new: "Neuer Code",
+    pair_phone: "Auch auf dem Handy?",
+    pair_phone_text: "SwissEcho gibt es auch für Android. Verbinde die beiden, dann hast du überall dieselben Favoriten und hörst Podcasts dort weiter, wo du aufgehört hast. Ohne Konto.",
     copy_link: "Link kopieren",
     copied: "Kopiert",
     rail_show: "Leiste ausklappen",
@@ -134,6 +139,8 @@ static FR: Texts = Texts {
     connect_text: "Ouvre SwissEcho sur le téléphone, choisis «Connecter l’ordinateur» dans les réglages et vise le code. La dernière version doit être installée sur le téléphone.",
     connect_note: "Le code est valable une fois et pendant cinq minutes.",
     connect_new: "Nouveau code",
+    pair_phone: "Aussi sur le téléphone ?",
+    pair_phone_text: "SwissEcho existe aussi pour Android. Relie les deux : tu retrouves partout les mêmes favoris et tu reprends tes podcasts là où tu t’es arrêté. Sans compte.",
     copy_link: "Copier le lien",
     copied: "Copié",
     rail_show: "Déplier la barre",
@@ -170,6 +177,8 @@ static IT: Texts = Texts {
     connect_text: "Apri SwissEcho sul telefono, scegli «Collega il computer» nelle impostazioni e inquadra il codice. Sul telefono deve essere installata l’ultima versione.",
     connect_note: "Il codice vale una volta sola, per cinque minuti.",
     connect_new: "Nuovo codice",
+    pair_phone: "Anche sul telefono?",
+    pair_phone_text: "SwissEcho c’è anche per Android. Collega i due: avrai ovunque gli stessi preferiti e riprenderai i podcast da dove eri rimasto. Senza account.",
     copy_link: "Copia link",
     copied: "Copiato",
     rail_show: "Espandi la barra",
@@ -206,6 +215,8 @@ static RM: Texts = Texts {
     connect_text: "Avra SwissEcho sin il telefonin, tscherna «Colliar il computer» en ils parameters e drizza la camera sin il code. Sin il telefonin sto esser installada la versiun la pli nova.",
     connect_note: "Il code vala ina giada e tschintg minutas.",
     connect_new: "Nov code",
+    pair_phone: "Era sin il telefonin?",
+    pair_phone_text: "SwissEcho datti era per Android. Collia ils dus, lura has ti dapertut ils medems favurits e taidlas vinavant ils podcasts là nua che ti has chalà. Senza conto.",
     copy_link: "Copiar la colliaziun",
     copied: "Copià",
     rail_show: "Avrir la barra",
@@ -242,6 +253,8 @@ static EN: Texts = Texts {
     connect_text: "Open SwissEcho on your phone, choose “Connect computer” in the settings and point the camera at the code. The latest version must be installed on the phone.",
     connect_note: "The code works once and for five minutes.",
     connect_new: "New code",
+    pair_phone: "On your phone too?",
+    pair_phone_text: "SwissEcho is also available for Android. Connect the two and you’ll have the same favourites everywhere and pick up podcasts where you left off. No account.",
     copy_link: "Copy link",
     copied: "Copied",
     rail_show: "Expand sidebar",
@@ -283,7 +296,7 @@ mod tests {
     fn placeholders_match_in_every_language() {
         for (code, _) in LANGUAGES {
             let t = choose(code);
-            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1), (t.cast_on, 1), (t.cast_ended, 1), (t.alarm_station, 1), (t.alarm_snoozing, 1), (t.synced, 1), (t.connected, 1), (t.part_title, 1)] {
+            for (text, count) in [(t.catalog_state, 2), (t.quality_note, 1), (t.stations, 1), (t.about_text, 1), (t.missing_added, 1), (t.minutes, 1), (t.behind_live, 1), (t.cast_on, 1), (t.cast_ended, 1), (t.alarm_station, 1), (t.alarm_snoozing, 1), (t.synced, 1), (t.connected, 1), (t.part_title, 1), (t.duet_with, 1), (t.duet_ended, 1), (t.duet_failed, 1)] {
                 let filled = fill(text, &["7", "8"][..count]);
                 assert!(!filled.contains('%') && filled.contains('7'), "{code}: {text}");
             }

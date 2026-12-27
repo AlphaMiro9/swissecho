@@ -77,6 +77,10 @@ enum class Topic(val genre: Int, @param:StringRes val label: Int, val term: Stri
 /** Eine angefangene Folge mit allem, was es zum Weiterhören braucht. */
 data class Started(val url: String, val title: String, val show: String, val image: String, val duration: Long, val showId: String = "")
 
+/** So kennt der Rust-Kern eine Folge. */
+fun entryJson(e: Started): JSONObject =
+    JSONObject().put("url", e.url).put("title", e.title).put("show", e.show).put("show_id", e.showId).put("image", e.image).put("duration", e.duration).put("position", 0)
+
 /** Die meistgehörten Podcasts der Schweiz je Thema. Angefragt wird nur das Thema, nichts über den Nutzer. */
 object Podcasts {
     const val COUNT = 50

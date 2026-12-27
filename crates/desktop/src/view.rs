@@ -359,10 +359,15 @@ impl State {
     pub fn volume(&self, named: bool) -> Element<'_> {
         let t = self.texts;
         let level = self.level();
-        let cast = match &self.now.cast {
-            Some(cast) if named => button::suggested(cast.name.as_str()).leading_icon(sign(icons::CAST_ON)).tooltip(fill(t.cast_on, &[&cast.name])).on_press(Message::Open(Sheet::Cast)).into(),
-            Some(cast) => {
-                let label = fill(t.cast_on, &[&cast.name]);
+        // Der Name des Geräts und die ganze Ansage dazu.
+        let there = match (&self.now.cast, &self.duet) {
+            (Some(cast), _) => Some((cast.name.as_str(), fill(t.cast_on, &[&cast.name]))),
+            (None, Some(duet)) => Some((duet.line.name.as_str(), fill(t.duet_with, &[&duet.line.name]))),
+            (None, None) => None,
+        };
+        let cast = match there {
+            Some((name, label)) if named => button::suggested(name).leading_icon(sign(icons::CAST_ON)).tooltip(label).on_press(Message::Open(Sheet::Cast)).into(),
+            Some((_, label)) => {
                 button::icon(sign(icons::CAST_ON)).selected(true).name(label.clone()).tooltip(label).on_press(Message::Open(Sheet::Cast)).into()
             }
             None => Element::from(button::icon(sign(icons::CAST)).name(t.cast).tooltip(t.cast).on_press(Message::Open(Sheet::Cast))),

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import ch.swissecho.playback.CLIP
 import org.json.JSONArray
@@ -17,6 +18,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uniffi.swissecho.SyncFile
+import java.io.File
 
 /** Was der Abgleich mit dem Computer aus dem Bestand liest und hineinschreibt. */
 @RunWith(RobolectricTestRunner::class)
@@ -106,5 +109,40 @@ class DevicesTest {
         button(R.string.connect_scan).assertDoesNotExist()
         button(R.string.connect_go).assertIsEnabled()
         rule.runOnUiThread { app.devices.invitation = null }
+    }
+
+    /** Beim ersten Start richtet man ein, beim zweiten kommt der Vorschlag, danach nie mehr. */
+    @Test
+    fun pairingIsOfferedOnce() {
+        val title = rule.onNodeWithText(rule.activity.getString(R.string.pair_title))
+        rule.waitForIdle()
+        rule.runOnUiThread { app.settings.onboarded = true }
+        title.assertDoesNotExist()
+        rule.activityRule.scenario.recreate()
+        title.assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.pair_no)).performClick()
+        title.assertDoesNotExist()
+        rule.activityRule.scenario.recreate()
+        title.assertDoesNotExist()
+    }
+
+    /** Geladene Folgen kommen vom Computer als fertige Datei an, genau einmal, und gehen so wieder hinaus. */
+    @Test
+    fun episodesArriveAsFiles() {
+        val part = File(app.cacheDir, "kommt.teil").apply { writeText("Folge") }
+        val entry = entryJson(Started("https://a/9.mp3", "Neun", "Sendung", "", 1_500_000, "itunes:1")).toString()
+        val file = SyncFile("", 5u, "neun", entry)
+        repeat(2) {
+            assertTrue(app.devices.receive(file, part.path))
+            rule.waitForIdle()
+        }
+        val got = app.downloads.all.single { it.id == "neun" }
+        assertTrue(got.done)
+        assertEquals("Folge", app.downloads.file("https://a/9.mp3")!!.readText())
+        val offered = app.downloads.files().single()
+        assertEquals("neun" to 5uL, offered.id to offered.size)
+        assertEquals("https://a/9.mp3", JSONObject(offered.entry!!).getString("url"))
+        rule.runOnUiThread { app.downloads.remove(got) }
+        assertTrue(app.downloads.files().isEmpty())
     }
 }

@@ -6,8 +6,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel}
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use swissecho_audio::{Output, Volume};
+use swissecho_audio::{Output, SECONDS, Volume};
 use swissecho_core::Station;
+use swissecho_core::duet::Piece;
 use swissecho_core::library::Buffer;
 use ureq::Agent;
 
@@ -15,6 +16,7 @@ use crate::alarm::{self, Alarm};
 use crate::away::{Away, Source, Turn};
 use crate::cast::Device;
 use crate::episode::{Clip, Episode, Over};
+use crate::pair::{LEAD, Pair, Partner};
 use crate::pulse::{Meter, Pulse};
 use crate::record::Recording;
 use crate::stream::{self, Event};
@@ -68,6 +70,8 @@ pub enum Command {
     Level(f32),
     /// Mit diesem Sender wecken, ohne Sender mit dem eingebauten Ton.
     Wake(Option<Box<Station>>),
+    /// Mit einem zweiten Gerät zugleich spielen, ohne Gerät wieder allein.
+    Together(Option<Partner>),
 }
 
 /// Der Chromecast, auf dem es spielt.
@@ -150,6 +154,14 @@ pub trait Speaker {
     fn rate(&self) -> u32;
     fn lost(&self) -> bool;
     fn push(&mut self, samples: &[f32]) -> usize;
+    /// Ein Wert, gezählt ab dem Öffnen, und wann er klingt.
+    fn heard(&self) -> Option<(u64, Instant)> {
+        None
+    }
+    /// So viel später als sonst klingt, was neu dazukommt.
+    fn lead(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 impl Speaker for Output {
@@ -162,6 +174,9 @@ impl Speaker for Output {
     fn push(&mut self, samples: &[f32]) -> usize {
         Output::push(self, samples)
     }
+    fn heard(&self) -> Option<(u64, Instant)> {
+        Output::heard(self)
+    }
 }
 
 pub struct Engine {
@@ -173,7 +188,7 @@ pub struct Engine {
 impl Engine {
     /// `changed` läuft im Faden der Wiedergabe und soll nur weitergeben.
     pub fn start(places: Places, changed: impl FnMut(Snapshot) + Send + 'static) -> Self {
-        Self::with(places, changed, |volume| match Output::open(volume) {
+        Self::with(places, changed, |volume, seconds| match Output::open(volume, seconds) {
             Ok(output) => Some(Box::new(output) as Box<dyn Speaker>),
             Err(e) => {
                 tracing::warn!("{e}");
@@ -185,7 +200,7 @@ impl Engine {
     pub fn with(
         places: Places,
         changed: impl FnMut(Snapshot) + Send + 'static,
-        speaker: impl FnMut(Volume) -> Option<Box<dyn Speaker>> + Send + 'static,
+        speaker: impl FnMut(Volume, f32) -> Option<Box<dyn Speaker>> + Send + 'static,
     ) -> Self {
         let (send, commands) = channel();
         let pulse = Pulse::default();
@@ -213,6 +228,7 @@ impl Engine {
                 away: None,
                 alarm: None,
                 bell: None,
+                partner: None,
             };
             player.tidy();
             player.run(&commands);
@@ -279,9 +295,11 @@ struct Player<C, O> {
     alarm: Option<Alarm>,
     /// Der eingebaute Weckton, wenn der Sender nicht kommt.
     bell: Option<Voice>,
+    /// Das Gerät, das mitspielt.
+    partner: Option<Partner>,
 }
 
-impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C, O> {
+impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Player<C, O> {
     /// Räumt Vorräte weg, die ein Absturz liegen liess.
     fn tidy(&self) {
         let _ = std::fs::create_dir_all(&self.places.cache);
@@ -394,6 +412,12 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
                 }
             }
             Command::Wake(station) => self.wake(station),
+            Command::Together(partner) => {
+                self.partner = partner;
+                // Der Lautsprecher kommt neu, mit oder ohne Vorsprung.
+                self.speaker = None;
+                self.searched = None;
+            }
         }
     }
 
@@ -404,6 +428,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
 
     fn wake(&mut self, station: Option<Box<Station>>) {
         // Geweckt wird hier, nicht im Wohnzimmer.
+        self.partner = None;
         self.away = None;
         self.state.cast = None;
         // Ein Schlaftimer vom Vorabend soll den Wecker nicht abstellen.
@@ -665,6 +690,9 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
         }
         if left < FADE {
             self.volume.set(self.level * left / FADE);
+            if let Some(partner) = &self.partner {
+                partner.tell(Piece::Gain(left / FADE));
+            }
         }
         let minutes = (left / 60.0).ceil() as u16;
         if minutes != self.state.sleep {
@@ -809,7 +837,10 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume) -> Option<Box<dyn Speaker>>> Player<C,
             return false;
         }
         self.searched = Some(Instant::now());
-        self.speaker = (self.open)(self.volume.clone());
+        self.speaker = match &self.partner {
+            Some(partner) => (self.open)(self.volume.clone(), LEAD).map(|local| Box::new(Pair::new(local, partner.clone())) as Box<dyn Speaker>),
+            None => (self.open)(self.volume.clone(), SECONDS),
+        };
         let found = self.speaker.is_some();
         if !found {
             self.enter(Phase::Mute);

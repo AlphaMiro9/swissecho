@@ -72,9 +72,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import uniffi.swissecho.CastMedia
+import uniffi.swissecho.CastPhase
+import uniffi.swissecho.DuetNow
 import uniffi.swissecho.Kind
 import uniffi.swissecho.Region
 import uniffi.swissecho.Station
+import uniffi.swissecho.SyncDuet
 
 const val COMMAND_SLEEP = "ch.swissecho.SLEEP"
 const val COMMAND_EQUALIZER = "ch.swissecho.EQUALIZER"
@@ -152,6 +156,8 @@ fun Started.toMediaItem(): MediaItem = MediaItem.Builder().setMediaId(CLIP + url
     )
     .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(url)).build())
     .build()
+
+private fun MediaItem.playable() = buildUpon().setUri(requestMetadata.mediaUri).build()
 
 private fun browseEntry(id: String, title: String): MediaItem = MediaItem.Builder()
     .setMediaId(id)
@@ -518,6 +524,9 @@ class PlaybackService : MediaLibraryService() {
         devices.onMoved = { id, position ->
             session?.player?.takeIf { !it.isPlaying && it.currentMediaItem?.mediaId == id }?.seekTo(position)
         }
+        devices.onTogether = ::together
+        devices.onPlayingThere = ::playingThere
+        devices.onApart = ::apart
         // Hier kommt jede Verbindung vorbei: App, Wecker, Widget, Kopfhörertaste und Auto.
         val guarded = ResolvingDataSource.Factory(http) { spec ->
             if (settings.wifiOnly && network.metered) throw MeteredException()
@@ -643,15 +652,15 @@ class PlaybackService : MediaLibraryService() {
         stopSelf(startId)
     }
 
-    /** Auf welchem Chromecast es spielt. */
-    private var speaker: Speaker? = null
+    /** Auf welchem Chromecast oder mit welchem Computer es spielt. */
+    private var there = ""
 
     private fun castTo(target: Speaker?) {
         if (target == null) return move(local, false)
-        speaker = target
+        there = target.name
         move(
             CastOutput(
-                this, target,
+                this, { onStatus, onEnd -> CastLink(target, onStatus, onEnd) },
                 onEnd = {
                     if (session?.player !== local) {
                         Toast.makeText(this, getString(R.string.cast_ended, target.name), Toast.LENGTH_SHORT).show()
@@ -669,6 +678,75 @@ class PlaybackService : MediaLibraryService() {
             ),
             session?.player?.playWhenReady == true,
         )
+    }
+
+    private var duet: DuetLink? = null
+
+    /** Was gerade an den Computer ging. Bis er es spielt, meldet er noch das Alte. */
+    private var sent = ""
+    private var sentAt = 0L
+
+    /** Spielt mit dem Computer zugleich. */
+    private fun together(with: SyncDuet) {
+        val old = session?.player ?: return with.end()
+        // Wer am Handy anfängt, will hören, was hier läuft; sonst gibt der Computer vor.
+        val play = !with.invited() && old.playWhenReady
+        lateinit var link: DuetLink
+        val output = CastOutput(
+            this,
+            { onStatus, _ -> DuetLink(this, with, onStatus).also { link = it } },
+            here = true,
+            onEnd = {},
+            onUnsupported = {
+                handler.post {
+                    Toast.makeText(this, R.string.cast_unsupported, Toast.LENGTH_SHORT).show()
+                    move(local, false)
+                }
+            },
+        )
+        sent = old.currentMediaItem?.mediaId.orEmpty().takeIf { play }.orEmpty()
+        sentAt = SystemClock.elapsedRealtime()
+        move(output, play)
+        there = with.name()
+        duet = link
+        publish()
+    }
+
+    /** Am Computer hat sich etwas geändert. */
+    private fun playingThere(now: DuetNow) {
+        val link = duet ?: return
+        val output = session?.player as? CastOutput ?: return
+        val item = now.media?.let(::itemOf)
+        val current = output.currentMediaItem?.mediaId.orEmpty()
+        if (current != sent) {
+            sent = current
+            sentAt = SystemClock.elapsedRealtime()
+        }
+        val waiting = item?.mediaId != current && output.playWhenReady && SystemClock.elapsedRealtime() - sentAt < 3000
+        if (waiting) return
+        if (item != null && item.mediaId != current) {
+            sent = item.mediaId
+            output.adopt(item, now.phase == CastPhase.PLAYING || now.phase == CastPhase.LOADING)
+        }
+        link.heard(now)
+    }
+
+    private fun itemOf(media: CastMedia): MediaItem =
+        if (media.live) {
+            val known = repository.all.firstOrNull { it.url == media.url || media.url in it.alternates }
+            (known ?: repository.customStation(media.title, media.url)).toMediaItem()
+        } else {
+            Started(media.url, media.title, media.subtitle, media.image, 0).toMediaItem().playable()
+        }
+
+    /** Der Computer spielt nicht mehr mit. */
+    private fun apart(name: String, failed: Boolean) {
+        if (failed) {
+            Toast.makeText(this, getString(R.string.duet_failed, name), Toast.LENGTH_LONG).show()
+        } else if (duet != null) {
+            Toast.makeText(this, getString(R.string.duet_ended, name), Toast.LENGTH_SHORT).show()
+            move(local, false)
+        }
     }
 
     /** Übergibt, was gerade läuft, an [next]. */
@@ -691,7 +769,10 @@ class PlaybackService : MediaLibraryService() {
         last.removeListener(watcher)
         next.addListener(watcher)
         session.player = next
-        if (next === local) speaker = null
+        if (next === local) {
+            there = ""
+            duet = null
+        }
         if (last === local) {
             last.pause()
             last.stop()
@@ -895,7 +976,7 @@ class PlaybackService : MediaLibraryService() {
                 putString(EXTRA_SONG, song)
                 putBoolean(EXTRA_BLOCKED, blocked)
                 putBoolean(EXTRA_ALARM, alarming)
-                putString(EXTRA_CAST, speaker?.name.orEmpty())
+                putString(EXTRA_CAST, there)
             },
         )
     }
@@ -931,6 +1012,9 @@ class PlaybackService : MediaLibraryService() {
         if (awake.isHeld) awake.release()
         network.release()
         devices.onMoved = null
+        devices.onTogether = null
+        devices.onPlayingThere = null
+        devices.onApart = null
         devices.playing(false, false)
         tone?.release()
         ear.update(null, false, SystemClock.elapsedRealtime())
@@ -1011,7 +1095,6 @@ class PlaybackService : MediaLibraryService() {
             return MediaSession.MediaItemsWithStartPosition(near.map(::itemFor), near.indexOfFirst { it.id == station.id }, C.TIME_UNSET)
         }
 
-        private fun MediaItem.playable() = buildUpon().setUri(requestMetadata.mediaUri).build()
 
         /** Folgen gehen dort weiter, wo man aufgehört hat. */
         private fun clips(items: List<MediaItem>, index: Int) =

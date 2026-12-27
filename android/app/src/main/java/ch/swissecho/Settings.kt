@@ -76,6 +76,9 @@ class Settings(context: Context) {
     /** Sender in der Suche als Kacheln statt als Liste. */
     var tiles by flag("tiles", true)
 
+    /** Der Vorschlag, den Computer zu verbinden, kommt nur einmal. */
+    var pairingOffered by flag("pairingOffered", false)
+
     /** Senderwahl im Player weggewischt. */
     var dialFolded by flag("dialFolded", false)
 

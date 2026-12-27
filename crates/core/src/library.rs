@@ -70,7 +70,11 @@ pub struct Settings {
     /// Am Computer: Navigation links und Player rechts eingeklappt.
     pub rail_folded: bool,
     pub panel_folded: bool,
+    /// Der Vorschlag, das andere Gerät zu verbinden, kommt nur einmal.
+    pub pairing_offered: bool,
     pub volume: f32,
+    /// Wer was spielt, wenn Handy und Computer zugleich spielen.
+    pub side: crate::duet::Side,
     /// Tempo der Podcasts in Prozent.
     pub speed: u16,
     pub alarm: bool,
@@ -104,7 +108,9 @@ impl Default for Settings {
             episodes_folded: false,
             rail_folded: false,
             panel_folded: false,
+            pairing_offered: false,
             volume: 1.0,
+            side: Default::default(),
             speed: 100,
             alarm: false,
             alarm_minutes: 7 * 60,

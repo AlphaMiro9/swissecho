@@ -24,7 +24,13 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import kotlin.concurrent.thread
 import ch.swissecho.playback.CLIP
+import ch.swissecho.playback.Recorder
+import uniffi.swissecho.DuetNow
+import uniffi.swissecho.DuetSide
 import uniffi.swissecho.SyncBeacon
+import uniffi.swissecho.SyncChoice
+import uniffi.swissecho.SyncDuet
+import uniffi.swissecho.SyncFile
 import uniffi.swissecho.SyncHost
 import uniffi.swissecho.SyncJob
 import uniffi.swissecho.SyncService
@@ -69,7 +75,7 @@ class Devices(private val app: App) : SyncHost {
     /** Solange eine Folge läuft, ändert sich ihre Stelle dauernd; das eilt nicht. */
     private var episode = false
 
-    var view by mutableStateOf(SyncView(emptyList(), true, null, false, null))
+    var view by mutableStateOf(SyncView(emptyList(), true, null, false, false, null, SyncChoice(true, true, true, false)))
         private set
 
     /** Der Link aus dem QR-Code, bis der Nutzer zugestimmt oder abgelehnt hat. */
@@ -175,6 +181,67 @@ class Devices(private val app: App) : SyncHost {
     fun join(link: String) = start().join(link)
 
     fun sync() = start().sync()
+
+    /** Neue Wahl, was abgeglichen wird; sie gilt für alle verbundenen Geräte. */
+    fun choose(choice: SyncChoice) {
+        val service = start()
+        service.choose(choice, app.repository.shared())
+        view = service.view()
+    }
+
+    /** Ob schon ein Computer verbunden ist, auch wenn der Abgleich gerade ruht. */
+    val paired: Boolean get() = view.devices.isNotEmpty() || File(folder, "geraete.json").exists()
+
+    override fun files(): List<SyncFile> = Recorder.files(app) + app.downloads.files()
+
+    override fun open(file: SyncFile): Int =
+        (if (file.entry == null) Recorder.open(app, file.name) else app.downloads.open(file))?.detachFd() ?: -1
+
+    override fun receive(file: SyncFile, part: String): Boolean =
+        if (file.entry == null) Recorder.receive(app, file.name, File(part)) else app.downloads.receive(file, File(part))
+
+    /** Handy und Computer spielen zugleich; das hört die Wiedergabe und steuert es. */
+    var onTogether: ((SyncDuet) -> Unit)? = null
+    var onPlayingThere: ((DuetNow) -> Unit)? = null
+    var onApart: ((name: String, failed: Boolean) -> Unit)? = null
+
+    /** Was auf welchem Gerät zu hören ist, solange zwei spielen; sonst null. */
+    var side by mutableStateOf<DuetSide?>(null)
+        private set
+    private var duet: SyncDuet? = null
+
+    /** Spielt mit diesem Computer zugleich. */
+    fun playTogether(id: String) = start().together(id)
+
+    fun choose(side: DuetSide) {
+        this.side = side
+        duet?.side(side)
+    }
+
+    override fun together(duet: SyncDuet) {
+        main.post {
+            this.duet = duet
+            side = DuetSide.BOTH
+            // Ohne Wiedergabe gibt es hier nichts mitzuspielen.
+            onTogether?.invoke(duet) ?: duet.end()
+        }
+    }
+
+    override fun playingThere(now: DuetNow) {
+        main.post {
+            if (side == null) return@post
+            side = now.side
+            onPlayingThere?.invoke(now)
+        }
+    }
+
+    override fun apart(name: String, failed: Boolean) {
+        main.post {
+            side = null
+            duet = null
+            onApart?.invoke(name, failed)
+        }
+    }
 
     fun part(id: String) = start().part(id)
 

@@ -6,17 +6,20 @@ use swissecho_core::alarm::days_ahead;
 use swissecho_core::ear::{Ear, Heard};
 use swissecho_core::favorites::{self, Group};
 use swissecho_core::library::{self, Buffer, Library, Played, Quality, Settings, Show, song_of};
+use swissecho_core::duet::Side;
 use swissecho_core::podcasts::Topic;
 use swissecho_core::programme::{self, Airing};
 use swissecho_core::search::fold;
-use swissecho_core::sync::{Ledger, Shared};
+use swissecho_core::sync::{self, Ledger, Shared};
 use swissecho_core::taste::{Kind as Taste, Moment, Profile, Wish};
 use swissecho_core::{Catalog, Filter, Region, Station, places, search};
+use swissecho_sync::duet::News;
 use swissecho_engine::cast::Device;
 use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Snapshot};
 
 use crate::logos::Logos;
 use crate::map::View;
+use crate::duet::Together;
 use crate::peers::{Ask, Job};
 use crate::presence::Press;
 use crate::shows::{Item, Pod, Shows};
@@ -78,6 +81,10 @@ pub enum Sheet {
     Cast,
     /// Der QR-Code für das Handy.
     Connect,
+    /// Was abgeglichen wird; mit dem Namen des Geräts, das gerade dazukam.
+    Shared(Option<String>),
+    /// Vorschlag, das Handy zu verbinden.
+    Pair,
     /// Was sich mit einem Podcast oder einer Folge tun lässt.
     Show(Show),
     Episode(Box<Item>),
@@ -217,6 +224,12 @@ pub enum Message {
     // Von aussen
     Ask(Ask),
     Peers(swissecho_sync::View),
+    Duet(News),
+    /// Mit diesem Gerät zugleich spielen, ohne Gerät wieder allein.
+    Together(Option<String>),
+    Side(Side),
+    /// Neue Wahl, was abgeglichen wird.
+    Share(sync::Choice),
     Press(Press),
     Devices(Vec<Device>),
     /// Die Suche nach Geräten geht gerade nicht.
@@ -386,6 +399,8 @@ pub struct State {
     /// Ob es zu speichern ist.
     pub noted: bool,
     pub peers: swissecho_sync::View,
+    /// Das Gerät, das gerade mitspielt.
+    pub duet: Option<Together>,
     /// Der QR-Code als Bild.
     pub code: Option<cosmic::widget::icon::Handle>,
 
@@ -452,6 +467,7 @@ impl State {
             ledger: Ledger::default(),
             noted: false,
             peers: Default::default(),
+            duet: None,
             code: None,
             logos: Logos::default(),
             pulse: Pulse::default(),
@@ -644,7 +660,7 @@ impl State {
         habit.or_else(|| self.now.station.clone()).map(|station| self.play(station)).unwrap_or_default()
     }
 
-    fn play(&mut self, station: Station) -> Vec<Action> {
+    pub fn play(&mut self, station: Station) -> Vec<Action> {
         self.browsing = None;
         self.clip = None;
         self.shows.asked = false;
@@ -1009,6 +1025,11 @@ impl State {
         let before = self.sheet.clone();
         let mut out = self.react(message);
         out.extend(self.inviting(before.as_ref()));
+        // Geweckt wird nur hier.
+        if self.now.alarm {
+            out.extend(self.apart());
+        }
+        out.extend(self.retell());
         out
     }
 
@@ -1284,8 +1305,16 @@ impl State {
 
             Message::Cast(device) => {
                 self.sheet = None;
-                return vec![Action::Engine(Command::Cast(device))];
+                let mut out = self.apart();
+                out.push(Action::Engine(Command::Cast(device)));
+                return out;
             }
+            Message::Duet(news) => return self.duet(news),
+            Message::Together(id) => {
+                self.sheet = None;
+                return id.map_or_else(|| self.apart(), |id| vec![Action::Job(Job::Together(id))]);
+            }
+            Message::Side(side) => return self.choose_side(side),
             Message::Snooze => {
                 if self.now.alarm {
                     self.library.settings.alarm_snooze = self.clock.now + SNOOZE;
@@ -1358,6 +1387,7 @@ impl State {
             Message::Recordings(list) => self.recordings = list,
             Message::Ask(ask) => return self.answer(ask),
             Message::Peers(view) => self.meet(view),
+            Message::Share(choice) => return self.choose_shared(choice),
             Message::Job(job) => return vec![Action::Job(job)],
             Message::Copy(text) => {
                 self.say(t.copied);

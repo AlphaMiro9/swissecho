@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import android.os.Build
@@ -177,6 +179,8 @@ fun SwissEchoApp(player: PlayerViewModel) {
         LaunchedEffect(player.expanded) { sheet.animateTo(player.expanded) }
         val transition = rememberTransition(sheet, label = "player")
         BackPreview(sheet, settings.onboarded && player.expanded, false) { player.expanded = false }
+        // Beim ersten Start richtet man die App erst ein; das genügt für den Anfang.
+        val known = remember { settings.onboarded }
         val scene = when {
             !settings.onboarded -> Scene.SETUP
             sheet.targetState -> Scene.PLAYER
@@ -226,9 +230,38 @@ fun SwissEchoApp(player: PlayerViewModel) {
                 ) { AlarmBanner(player) }
                 val devices = context.devices
                 devices.invitation?.let { ConnectSheet(it) { devices.invitation = null } }
+                if (known) Pairing(settings, !player.alarming)
             }
         }
     }
+}
+
+/** Schlägt ein einziges Mal vor, den Computer zu verbinden: beim zweiten Start, wenn noch keiner verbunden ist. */
+@Composable
+private fun Pairing(settings: Settings, free: Boolean) {
+    val devices = LocalContext.current.devices
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var connecting by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(free) {
+        if (!free || settings.pairingOffered) return@LaunchedEffect
+        settings.pairingOffered = true
+        // Wer über den Link vom Computer kam, ist schon dabei.
+        asking = !devices.paired && devices.invitation == null
+    }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        icon = { Icon(painterResource(R.drawable.ic_devices), null) },
+        title = { Text(stringResource(R.string.pair_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.pair_text))
+                Text(stringResource(R.string.pair_hint), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton({ asking = false; connecting = true }) { Text(stringResource(R.string.connect_go)) } },
+        dismissButton = { TextButton({ asking = false }) { Text(stringResource(R.string.pair_no)) } },
+    )
+    if (connecting) ConnectSheet("") { connecting = false }
 }
 
 /** Während der Wecker läutet: Schlummern oder aus, beides gross genug für verschlafene Finger. */

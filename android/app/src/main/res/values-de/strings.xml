@@ -225,6 +225,7 @@
     <string name="topic_tech">Technologie</string>
     <string name="retry">Nochmals versuchen</string>
     <string name="cast">Auf Chromecast abspielen</string>
+    <string name="cast_where">Wo soll es spielen?</string>
     <string name="cast_on">Spielt auf %s</string>
     <string name="cast_searching">Suche Geräte in deinem WLAN …</string>
     <string name="cast_hint">Ist das Gerät eingeschaltet und im selben WLAN?</string>
@@ -232,6 +233,15 @@
     <string name="cast_ended">%s ist getrennt</string>
     <string name="cast_unsupported">Aufnahmen spielen nur auf dem Handy</string>
     <string name="cast_failed">Geräteauswahl gerade nicht möglich</string>
+    <string name="cast_pick">Chromecast wählen</string>
+    <string name="duet_with">Zusammen mit %s</string>
+    <string name="duet_text">Der Ton kommt aus beiden Geräten zugleich.</string>
+    <string name="duet_both">Beide spielen alles</string>
+    <string name="duet_left">Handy links, Computer rechts</string>
+    <string name="duet_right">Computer links, Handy rechts</string>
+    <string name="duet_end">Wieder einzeln spielen</string>
+    <string name="duet_ended">%s spielt nicht mehr mit</string>
+    <string name="duet_failed">%s ist gerade nicht erreichbar. Beide brauchen dasselbe WLAN, und SwissEcho muss dort offen sein.</string>
     <string name="devices">Geräte</string>
     <string name="devices_text">Favoriten, Podcasts und gemerkte Titel sind auf beiden gleich. Verschlüsselt und ohne Konto.</string>
     <string name="synced">Zuletzt abgeglichen: %1$s</string>
@@ -259,6 +269,20 @@
     <string name="connect_confirm">Verbinde nur, wenn du diesen Code gerade an deinem eigenen Computer siehst.</string>
     <string name="connect_lan">Android fragt gleich nach Geräten in der Nähe. Mit dieser Erlaubnis finden sich beide im WLAN. Ohne sie klappt es nur über das Internet.</string>
     <string name="connect_go">Verbinden</string>
+    <string name="connected_text">Beide Geräte bleiben ab jetzt auf demselben Stand. Wähle, was dazugehört.</string>
+    <string name="finished">Fertig</string>
+    <string name="sync_what">Was abgeglichen wird</string>
+    <string name="sync_what_text">Gilt für alle verbundenen Geräte.</string>
+    <string name="sync_stations">Favoriten und eigene Sender</string>
+    <string name="sync_titles">Gemerkte Titel</string>
+    <string name="sync_podcasts">Podcasts und Hörstellen</string>
+    <string name="sync_files">Geladene Folgen und Aufnahmen</string>
+    <string name="sync_files_text">Sie gehen direkt von Gerät zu Gerät und brauchen auf beiden Platz. Löschst du eine Datei, bleibt sie auf dem anderen.</string>
+    <string name="sync_trading">Überträgt Dateien …</string>
+    <string name="pair_title">Auch am Computer?</string>
+    <string name="pair_text">SwissEcho gibt es auch für Linux und Windows. Verbinde die beiden, dann hast du überall dieselben Favoriten und hörst Podcasts dort weiter, wo du aufgehört hast. Ohne Konto.</string>
+    <string name="pair_no">Nein danke</string>
+    <string name="pair_hint">Du findest es später in den Einstellungen unter «Geräte».</string>
     <string name="new_version">Version %1$s ist da</string>
     <string name="new_version_text">Auf GitHub ansehen und holen</string>
 </resources>

@@ -3,6 +3,7 @@ pub mod capped;
 pub mod cast;
 pub mod charts;
 pub mod dsp;
+pub mod duet;
 pub mod ear;
 pub mod favorites;
 pub mod feeds;

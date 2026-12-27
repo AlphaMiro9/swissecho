@@ -38,11 +38,24 @@ data class Speaker(val name: String, val host: String, val port: Int, val networ
     }
 }
 
+/** Das Gerät hinter einem [CastOutput]: Es holt oder liefert den Ton und tut, was gesagt wird. */
+interface OutputLink {
+    fun load(media: CastMedia)
+    fun play()
+    fun pause()
+    fun stop()
+    fun seek(seconds: Double)
+    fun speed(rate: Double)
+    fun volume(level: Double)
+    fun mute(muted: Boolean)
+    fun close()
+}
+
 /**
  * Verbindung zu einem Chromecast. Das Gespräch selbst führt der Rust-Kern; hier werden nur Bytes getragen. Nach einem
  * Aussetzer im WLAN verbindet sie sich neu und setzt fort, was auf dem Gerät noch läuft.
  */
-class CastLink(private val speaker: Speaker, private val onStatus: (CastStatus) -> Unit, private val onLost: () -> Unit) {
+class CastLink(private val speaker: Speaker, private val onStatus: (CastStatus) -> Unit, private val onLost: () -> Unit) : OutputLink {
     private val main = Handler(Looper.getMainLooper())
     private val writer = Executors.newSingleThreadExecutor()
 
@@ -59,25 +72,25 @@ class CastLink(private val speaker: Speaker, private val onStatus: (CastStatus) 
         thread(name = "cast") { run() }
     }
 
-    fun load(media: CastMedia) {
+    override fun load(media: CastMedia) {
         wanted = media
         tell { load(media) }
     }
 
-    fun play() = tell { play() }
-    fun pause() = tell { pause() }
-    fun stop() {
+    override fun play() = tell { play() }
+    override fun pause() = tell { pause() }
+    override fun stop() {
         wanted = null
         tell { stop() }
     }
 
-    fun seek(seconds: Double) = tell { seek(seconds) }
-    fun speed(rate: Double) = tell { speed(rate) }
-    fun volume(level: Double) = tell { volume(level) }
-    fun mute(muted: Boolean) = tell { mute(muted) }
+    override fun seek(seconds: Double) = tell { seek(seconds) }
+    override fun speed(rate: Double) = tell { speed(rate) }
+    override fun volume(level: Double) = tell { volume(level) }
+    override fun mute(muted: Boolean) = tell { mute(muted) }
 
     /** Beendet den Player auf dem Gerät und trennt. */
-    fun close() {
+    override fun close() {
         if (closed) return
         closed = true
         main.removeCallbacksAndMessages(null)

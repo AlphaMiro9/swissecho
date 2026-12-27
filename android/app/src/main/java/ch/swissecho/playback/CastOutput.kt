@@ -45,17 +45,20 @@ fun castMedia(item: MediaItem, positionMs: Long, speed: Float): CastMedia? {
     )
 }
 
-/** Der Chromecast als Player: Benachrichtigung, Lautstärketasten und Oberfläche merken keinen Unterschied. */
+/** Ein anderes Gerät als Player: Benachrichtigung, Lautstärketasten und Oberfläche merken keinen Unterschied. */
 @UnstableApi
 class CastOutput(
     context: Context,
-    speaker: Speaker,
+    /** Verbindet sich mit dem Gerät. Es meldet seinen Zustand und, wenn das Gespräch zu Ende ist. */
+    connect: (onStatus: (CastStatus) -> Unit, onEnd: () -> Unit) -> OutputLink,
+    /** Der Ton kommt auch aus dem Handy; dann gelten dessen Lautstärketasten. */
+    private val here: Boolean = false,
     /** Das Gespräch ist zu Ende: getrennt, übernommen oder das Gerät ist weg. */
     private val onEnd: () -> Unit,
     /** Diese Aufnahme liegt nur auf dem Handy. */
     private val onUnsupported: () -> Unit,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
-    private val link = CastLink(speaker, ::received, onEnd)
+    private val link = connect(::received, onEnd)
 
     /** Hält den Kontakt zum Gerät und den Schlaftimer am Leben, solange dort etwas läuft. */
     private val awake = context.getSystemService(PowerManager::class.java)
@@ -122,6 +125,18 @@ class CastOutput(
         if (phase == CastPhase.CLOSED) onEnd()
     }
 
+    /** Am anderen Gerät wurde etwas anderes gewählt. */
+    fun adopt(item: MediaItem, playing: Boolean) {
+        items = listOf(entry(item))
+        index = 0
+        error = null
+        ended = false
+        prepared = true
+        loaded = true
+        wanted = playing
+        update()
+    }
+
     private fun finished() {
         loaded = false
         if (index < items.lastIndex) {
@@ -169,7 +184,7 @@ class CastOutput(
         }
         val moving = state == Player.STATE_READY && wanted && phase == CastPhase.PLAYING
         return State.Builder()
-            .setAvailableCommands(if (fixedVolume) COMMANDS.buildUpon().removeAll(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS).build() else COMMANDS)
+            .setAvailableCommands(if (fixedVolume || here) COMMANDS.buildUpon().removeAll(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS).build() else COMMANDS)
             .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(state)
             .setPlayerError(error)
@@ -178,7 +193,7 @@ class CastOutput(
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(30_000)
             .setVolume(volume)
-            .setDeviceInfo(DEVICE)
+            .setDeviceInfo(if (here) DeviceInfo.UNKNOWN else DEVICE)
             .setDeviceVolume(level.coerceIn(0, STEPS))
             .setIsDeviceMuted(muted)
             .setPlaylist(list)

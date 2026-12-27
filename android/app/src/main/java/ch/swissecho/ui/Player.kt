@@ -107,6 +107,7 @@ import ch.swissecho.R
 import ch.swissecho.Repository
 import ch.swissecho.Settings
 import ch.swissecho.Show
+import ch.swissecho.devices
 import ch.swissecho.downloads
 import ch.swissecho.moment
 import ch.swissecho.playback.CLIP
@@ -233,7 +234,7 @@ private fun PlayerBar(player: PlayerViewModel, onCast: () -> Unit) {
         )
         IconButton(
             onClick = {
-                if (systemPicksSpeaker && !on) {
+                if (systemPicksSpeaker && !on && context.devices.view.devices.isEmpty()) {
                     pickSpeaker(context, player::castTo) { Toast.makeText(context, R.string.cast_failed, Toast.LENGTH_SHORT).show() }
                 } else {
                     onCast()

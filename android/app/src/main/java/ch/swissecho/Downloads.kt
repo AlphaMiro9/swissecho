@@ -4,6 +4,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import uniffi.swissecho.SyncFile
 
 /** Eine Folge auf dem Gerät oder auf dem Weg dorthin; [job] ist die Nummer beim Downloaddienst. */
 data class Download(val id: String, val entry: Started, val job: Long, val file: String, val done: Boolean = false)
@@ -67,13 +70,17 @@ class Downloads(private val context: Context, private val settings: Settings) {
     /** Adresse einer Folge; für geladene braucht es dazu kein Netz. */
     suspend fun address(episode: Episode): String? = find(episode.id, episode.url)?.entry?.url ?: Programme.address(episode)
 
-    private fun place(download: Download) = File(context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS), download.file)
+    private fun place(name: String) = File(context.getExternalFilesDir(Environment.DIRECTORY_PODCASTS), name)
+
+    private fun place(download: Download) = place(download.file)
+
+    private fun name(url: String) = "${System.currentTimeMillis()}-${url.hashCode().toUInt().toString(16)}.audio"
 
     fun start(id: String, entry: Started) {
         if (find(id, entry.url) != null) return
         // Ein HLS-Stream besteht aus vielen Stücken; geladen würde nur ihr Verzeichnis.
         if (entry.url.substringBefore('?').endsWith(".m3u8")) return complain()
-        val name = "${System.currentTimeMillis()}-${entry.url.hashCode().toUInt().toString(16)}.audio"
+        val name = name(entry.url)
         val job = runCatching {
             manager.enqueue(
                 DownloadManager.Request(Uri.parse(entry.url)).setTitle(entry.title).setDescription(entry.show)
@@ -87,12 +94,37 @@ class Downloads(private val context: Context, private val settings: Settings) {
         watch()
     }
 
+    /** Fertig geladene Folgen für den Abgleich. */
+    fun files(): List<SyncFile> = all.filter { it.done }.mapNotNull { d ->
+        val size = place(d).length()
+        if (size > 0) SyncFile("", size.toULong(), d.id, entryJson(d.entry).toString()) else null
+    }
+
+    fun open(file: SyncFile): ParcelFileDescriptor? = runCatching {
+        val url = JSONObject(file.entry!!).getString("url")
+        ParcelFileDescriptor.open(file(url), ParcelFileDescriptor.MODE_READ_ONLY)
+    }.getOrNull()
+
+    /** Eine Folge vom Computer. Sie kommt nicht vom Downloaddienst und hat darum keine Nummer von ihm. */
+    fun receive(file: SyncFile, part: File): Boolean = runCatching {
+        val o = JSONObject(file.entry!!)
+        val entry = Started(o.getString("url"), o.getString("title"), o.getString("show"), o.getString("image"), o.getLong("duration"), o.getString("show_id"))
+        if (find(file.id, entry.url) != null) return true
+        val name = name(entry.url)
+        part.copyTo(place(name), overwrite = true)
+        scope.launch {
+            if (find(file.id, entry.url) == null) store(listOf(Download(file.id, entry, -System.nanoTime(), name, true)) + all)
+            else place(name).delete()
+        }
+        true
+    }.onFailure { Log.w("SwissEcho", "Folge vom Computer", it) }.getOrDefault(false)
+
     /** Löscht eine Folge vom Gerät oder bricht ihren Download ab. */
     fun remove(download: Download) {
         store(all.filter { it.job != download.job })
         progress = progress - download.job
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.remove(download.job) }
+            if (download.job > 0) runCatching { manager.remove(download.job) }
             place(download).delete()
         }
     }

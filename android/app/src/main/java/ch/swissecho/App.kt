@@ -284,10 +284,7 @@ class Repository(private val context: Context, private val settings: Settings, p
         .put("own", ownJson(own))
         .put("saved", titlesJson(saved))
         .put("podcasts", Podcasts.toJson(podcasts))
-        .put("started", JSONArray(started.map {
-            JSONObject().put("url", it.url).put("title", it.title).put("show", it.show).put("show_id", it.showId)
-                .put("image", it.image).put("duration", it.duration).put("position", position(CLIP + it.url))
-        }))
+        .put("started", JSONArray(started.map { entryJson(it).put("position", position(CLIP + it.url)) }))
         .put("seen", JSONArray(seen))
         .put("cleared", JSONArray(cleared))
         .put("region", settings.region)

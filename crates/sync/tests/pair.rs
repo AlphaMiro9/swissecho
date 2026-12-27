@@ -1,11 +1,14 @@
 //! Zwei Geräte auf diesem Rechner, ohne Relay und ohne Internet.
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iroh::RelayMode;
 use swissecho_core::Library;
-use swissecho_core::sync::{Entries, Ledger, Refusal};
+use swissecho_core::sync::{Choice, Entries, Ledger, Parcel, Refusal};
+use swissecho_core::duet::{Piece, Wish};
+use swissecho_sync::duet::{Duet, News, Said};
 use swissecho_sync::{Host, Service, Trouble, View};
 
 const NOW: i64 = 1_800_000_000_000;
@@ -14,6 +17,8 @@ struct App {
     book: Mutex<(Ledger, Library)>,
     skew: i64,
     view: Mutex<View>,
+    files: Mutex<BTreeMap<String, Vec<u8>>>,
+    duet: Mutex<(Option<Arc<Duet>>, Vec<Said>)>,
 }
 
 impl App {
@@ -40,9 +45,44 @@ impl Host for App {
     fn merge(&self, theirs: Entries, first: bool) -> Result<(), Refusal> {
         self.noted(|ledger, library| {
             ledger.merge(theirs, first, self.now())?;
-            library.share(ledger.shared(), |_| None);
+            let shared = ledger.shared(&library.shared());
+            library.share(shared, |_| None);
             Ok(())
         })
+    }
+    fn choice(&self) -> Choice {
+        self.book.lock().unwrap().0.choice()
+    }
+    fn agree(&self, theirs: Choice) -> bool {
+        self.book.lock().unwrap().0.agree(theirs, self.now())
+    }
+    fn files(&self) -> Vec<Parcel> {
+        self.files.lock().unwrap().iter().map(|(name, data)| Parcel { name: name.clone(), size: data.len() as u64, id: String::new(), entry: None }).collect()
+    }
+    fn missing(&self, theirs: Vec<Parcel>) -> Vec<Parcel> {
+        let mine = self.files();
+        self.book.lock().unwrap().0.missing(&mine, theirs)
+    }
+    fn open(&self, parcel: &Parcel) -> Option<std::fs::File> {
+        use std::io::{Seek, Write};
+        let path = std::env::temp_dir().join(format!("swissecho-gibt-{}-{}", std::process::id(), parcel.name));
+        let mut file = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(&path).ok()?;
+        file.write_all(&self.files.lock().unwrap()[&parcel.name]).ok()?;
+        file.rewind().ok()?;
+        std::fs::remove_file(path).ok()?;
+        Some(file)
+    }
+    fn receive(&self, parcel: Parcel, part: &std::path::Path) {
+        self.book.lock().unwrap().0.got(parcel.key());
+        self.files.lock().unwrap().insert(parcel.name, std::fs::read(part).unwrap());
+    }
+    fn duet(&self, news: News) {
+        let mut duet = self.duet.lock().unwrap();
+        match news {
+            News::Begun(new) => duet.0 = Some(new),
+            News::Said(said) => duet.1.push(said),
+            News::Ended(_) | News::Failed(_) => duet.0 = None,
+        }
     }
     fn changed(&self, view: View) {
         *self.view.lock().unwrap() = view;
@@ -68,7 +108,7 @@ fn device(id: u32, skew: i64) -> Device {
     let number = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let file = std::env::temp_dir().join(format!("swissecho-abgleich-{}-{number}.json", std::process::id()));
     let _ = std::fs::remove_file(&file);
-    start(file, Arc::new(App { book: Mutex::new((Ledger::new(id), Library::default())), skew, view: Mutex::default() }))
+    start(file, Arc::new(App { book: Mutex::new((Ledger::new(id), Library::default())), skew, view: Mutex::default(), files: Mutex::default(), duet: Mutex::default() }))
 }
 
 impl Device {
@@ -120,6 +160,68 @@ fn pair() -> (Device, Device) {
         device.until("beide Favoriten", |l| l.is_favorite("vom Computer") && l.is_favorite("vom Handy"));
     }
     (pc, phone)
+}
+
+#[test]
+fn files_go_both_ways_only_when_wished_and_stay_deleted() {
+    let (pc, phone) = pair();
+    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    pc.app.files.lock().unwrap().insert("Musik.mp3".into(), big.clone());
+    phone.app.files.lock().unwrap().insert("Radio.m4a".into(), vec![7; 10]);
+    let names = |d: &Device| d.app.files.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+    phone.like("noch einer");
+    phone.service.touch(true);
+    pc.until("Favorit", |l| l.is_favorite("noch einer"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((1, 1), (names(&pc).len(), names(&phone).len()), "von Haus aus reisen keine Dateien");
+    // Gewählt wird nur am Handy.
+    phone.app.book.lock().unwrap().0.choose(Choice { files: true, ..Default::default() }, phone.app.now());
+    phone.service.sync();
+    for device in [&pc, &phone] {
+        device.wait("Dateien", |view| (!view.trading && names(device).len() == 2).then_some(()));
+    }
+    assert_eq!(big, phone.app.files.lock().unwrap()["Musik.mp3"]);
+    phone.app.files.lock().unwrap().remove("Musik.mp3");
+    phone.service.sync();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!((2, 1), (names(&pc).len(), names(&phone).len()), "gelöscht bleibt gelöscht, aber nur hier");
+}
+
+/// Der Ton des Computers klingt auf dem Handy zur selben Zeit.
+#[test]
+fn both_play_the_same_moment() {
+    let (pc, phone) = pair();
+    let id = phone.wait("Gerät", |view| view.devices.first().map(|d| d.id.clone()));
+    // Angefangen wird am Handy; der Ton kommt trotzdem vom Computer.
+    phone.service.together(&id, false);
+    let line = |d: &Device| d.wait("Duett", |_| d.app.duet.lock().unwrap().0.clone());
+    let (leader, follower) = (line(&pc), line(&phone));
+    assert!(leader.leads && leader.invited && !follower.leads && !follower.invited);
+    follower.say(Said::Wish(Wish::Pause));
+    pc.wait("Wunsch", |_| (pc.app.duet.lock().unwrap().1 == [Said::Wish(Wish::Pause)]).then_some(()));
+    std::thread::sleep(Duration::from_millis(300));
+
+    // Der Wert verrät seine Nummer; Nummer 0 klingt in 400 ms.
+    let begin = leader.time() + 400_000;
+    leader.send(&Piece::Start(48_000));
+    leader.send(&Piece::Anchor(0, begin));
+    for i in 0..20 {
+        leader.send(&Piece::Sound(i * 1_440, (0..1_440).flat_map(|n| [(i * 1_440 + n) as i16; 2]).collect()));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(48_000, follower.rate());
+    let ahead = 350_000;
+    let mut out = [0; 960];
+    follower.fill(&mut out, ahead);
+    follower.fill(&mut out, ahead + 10_000);
+    // Dieselbe Uhr in einem Prozess: So viel müsste jetzt klingen.
+    let due = (leader.time() + ahead + 20_000 - begin) as f64 * 0.048;
+    assert!((f64::from(out[959]) - due).abs() < 48.0 * 5.0, "{} statt {due}", out[959]);
+
+    pc.service.apart();
+    for device in [&pc, &phone] {
+        device.wait("Ende", |_| device.app.duet.lock().unwrap().0.is_none().then_some(()));
+    }
 }
 
 #[test]
@@ -273,7 +375,7 @@ fn real_phone() {
     let real = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let pc = device(1, 0);
     let skew = real - pc.app.now();
-    let app = Arc::new(App { book: Mutex::new((Ledger::new(1), Library::default())), skew, view: Mutex::default() });
+    let app = Arc::new(App { book: Mutex::new((Ledger::new(1), Library::default())), skew, view: Mutex::default(), files: Mutex::default(), duet: Mutex::default() });
     let pc = start(pc.file.with_extension("handy"), app);
     let catalog = include_str!("../../../android/app/src/main/assets/catalog.json");
     let catalog = swissecho_core::Catalog::from_json(catalog).unwrap();

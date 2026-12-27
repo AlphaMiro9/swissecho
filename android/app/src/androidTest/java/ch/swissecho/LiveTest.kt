@@ -36,7 +36,7 @@ class LiveTest {
                 System.setProperty("$s.proxyPort", port)
             }
         }
-        main { context.settings.onboarded = true }
+        main { context.settings.onboarded = true; context.settings.pairingOffered = true }
         ActivityScenario.launch(MainActivity::class.java).onActivity { vm = ViewModelProvider(it)[PlayerViewModel::class.java] }
         Thread.sleep(1500)
     }

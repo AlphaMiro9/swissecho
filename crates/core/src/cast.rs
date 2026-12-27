@@ -1,6 +1,7 @@
 //! Spricht mit einem Chromecast (Protokoll CASTV2), ohne Google-Bibliothek. Nur das Gespräch: Bytes hinein, Bytes
 //! hinaus. Netz und Verschlüsselung liefert die App, deshalb lässt sich hier alles ohne Gerät prüfen.
 //! Vorlage für das Protokoll: <https://github.com/azasypkin/rust-cast> (MIT).
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Der Standard-Player, den jeder Chromecast mitbringt.
@@ -14,7 +15,7 @@ const MEDIA: &str = "urn:x-cast:com.google.cast.media";
 /// Mehr erlaubt das Protokoll nicht; alles darüber ist kein Chromecast.
 const LIMIT: usize = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
     /// Verbindet und startet den Player auf dem Gerät.
     Connecting,
@@ -30,7 +31,7 @@ pub enum Phase {
     Closed,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Media {
     pub url: String,
     pub content_type: String,

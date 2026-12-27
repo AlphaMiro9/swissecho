@@ -2,6 +2,8 @@
 //! es kann sie nicht lesen. Beim Relay meldet sich nur, wer ein Gerät verbunden hat oder gerade verbindet.
 //!
 //! Der Bestand gehört der App: Sie führt das Buch ([`swissecho_core::sync::Ledger`]) und gibt über [`Host`] Auskunft.
+pub mod duet;
+mod files;
 mod link;
 #[cfg(not(target_os = "android"))]
 mod search;
@@ -15,12 +17,13 @@ use std::time::Duration;
 use iroh::endpoint::{BindOpts, Connection, ConnectionError, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey};
 use serde::{Deserialize, Serialize};
-use swissecho_core::sync::{Entries, MEMORY, Refusal};
+use swissecho_core::sync::{Choice, Entries, MEMORY, Parcel, Refusal};
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 use tokio::task::block_in_place;
 use tokio::time::{Instant, sleep, timeout};
 
+use duet::{Duet, News};
 use link::Link;
 use wire::{Answer, Failure, GREETING, Hello, Verdict, WHOLE, receive, send};
 
@@ -50,6 +53,19 @@ pub trait Host: Send + Sync + 'static {
     fn differing(&self, theirs: Vec<u64>) -> Entries;
     /// Übernimmt die Einträge, ganz oder gar nicht.
     fn merge(&self, theirs: Entries, first: bool) -> Result<(), Refusal>;
+    /// Was abgeglichen wird.
+    fn choice(&self) -> Choice;
+    /// Einigt sich mit der Wahl des anderen Geräts und meldet, ob sie verschieden waren.
+    fn agree(&self, theirs: Choice) -> bool;
+    /// Geladene Folgen und Aufnahmen, die hier liegen.
+    fn files(&self) -> Vec<Parcel>;
+    /// Was von den Angeboten hier noch nie lag.
+    fn missing(&self, theirs: Vec<Parcel>) -> Vec<Parcel>;
+    fn open(&self, parcel: &Parcel) -> Option<std::fs::File>;
+    /// Eine Datei ist ganz da. Sie muss von `part` weg an ihren Platz.
+    fn receive(&self, parcel: Parcel, part: &Path);
+    /// Neues vom gemeinsamen Spielen.
+    fn duet(&self, news: duet::News);
     /// Etwas für die Anzeige hat sich geändert; siehe [`Service::view`].
     fn changed(&self, view: View);
 }
@@ -65,6 +81,8 @@ pub struct View {
     /// Womit sich das Handy im WLAN ankündigt: ein Kürzel seiner Kennung und der Anschluss. Nichts, solange es niemand sucht.
     pub beacon: Option<(String, u16)>,
     pub busy: bool,
+    /// Es sind Dateien unterwegs.
+    pub trading: bool,
     pub trouble: Option<Trouble>,
 }
 
@@ -129,6 +147,7 @@ struct State {
     endpoint: Option<Endpoint>,
     invite: Option<Invite>,
     busy: usize,
+    trading: bool,
     trouble: Option<Trouble>,
     /// Das Netz kostet Daten und die App soll sparen.
     held: bool,
@@ -148,6 +167,8 @@ struct Inner {
     /// Eine Leitung nach der andern, sonst riefen sich beide Seiten mehrfach an.
     turn: tokio::sync::Mutex<()>,
     binding: tokio::sync::Mutex<()>,
+    /// Das gemeinsame Spielen, solange es läuft.
+    duet: Mutex<Option<Arc<Duet>>>,
 }
 
 pub struct Service {
@@ -201,9 +222,9 @@ impl Service {
         let identity = read().unwrap_or_else(|| Identity { key: random(), port: 0, anywhere: true, peers: Vec::new() });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("Abgleich").enable_all().build();
         let runtime = runtime.inspect_err(|e| tracing::error!("Abgleich: {e}")).ok();
-        let state = State { identity, endpoint: None, invite: None, busy: 0, trouble: None, held: false, due: Instant::now(), last: None };
+        let state = State { identity, endpoint: None, invite: None, busy: 0, trading: false, trouble: None, held: false, due: Instant::now(), last: None };
         let inner = Arc::new(Inner {
-            state: Mutex::new(state), file, writing: Mutex::default(), name: clean(name), host, relay, wake: Notify::new(), turn: Default::default(), binding: Default::default(),
+            state: Mutex::new(state), file, writing: Mutex::default(), name: clean(name), host, relay, wake: Notify::new(), turn: Default::default(), binding: Default::default(), duet: Mutex::default(),
         });
         let service = Service { inner, runtime };
         service.spawn(|inner| inner.beat());
@@ -245,6 +266,34 @@ impl Service {
             let done = inner.join(link).await;
             inner.end(done.err());
         });
+    }
+
+    /// Spielt mit diesem Gerät zugleich. `leads`: Der Ton kommt von hier. Wie es ausging, erfährt [`Host::duet`].
+    pub fn together(&self, id: &str, leads: bool) {
+        let peer = self.inner.lock().identity.peers.iter().find(|p| p.id.to_string() == id).cloned();
+        self.spawn(|inner| async move {
+            let Some(peer) = peer else { return };
+            if let Err(e) = inner.together(&peer, leads).await {
+                tracing::info!("Gemeinsam spielen: {e}");
+                inner.host.duet(News::Failed(peer.name));
+            }
+        });
+    }
+
+    /// Spielt wieder allein.
+    pub fn apart(&self) {
+        let duet = self.inner.duet.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(duet) = duet.as_ref() {
+            duet.end();
+        }
+    }
+
+    /// Sagt dem mitspielenden Gerät etwas.
+    pub fn say(&self, what: duet::Said) {
+        let duet = self.inner.duet.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(duet) = duet.as_ref() {
+            duet.say(what);
+        }
     }
 
     /// Kennt dieses Gerät nicht mehr. Was schon übertragen ist, bleibt.
@@ -334,6 +383,7 @@ impl Inner {
             anywhere: state.identity.anywhere,
             beacon: state.endpoint.as_ref().map(|e| (beacon(e.id()), state.identity.port)),
             busy: state.busy > 0,
+            trading: state.trading,
             trouble: state.trouble,
         }
     }
@@ -419,7 +469,7 @@ impl Inner {
             (SecretKey::from_bytes(&state.identity.key), state.identity.port, relay)
         };
         // `Minimal`: ohne den Adressdienst von iroh. Beide Geräte kennen sich aus dem QR-Code.
-        let builder = || Endpoint::builder(presets::Minimal).secret_key(key.clone()).alpns(vec![PROTOCOL.to_vec()]).relay_mode(relay.clone());
+        let builder = || Endpoint::builder(presets::Minimal).secret_key(key.clone()).alpns(vec![PROTOCOL.to_vec(), files::PROTOCOL.to_vec(), duet::PROTOCOL.to_vec()]).relay_mode(relay.clone());
         let usual = async {
             let six = BindOpts::default().set_is_required(false);
             let both = builder().bind_addr((Ipv4Addr::UNSPECIFIED, port)).ok()?.bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), six).ok()?;
@@ -447,6 +497,23 @@ impl Inner {
                 let Some(inner) = inner.upgrade() else { return };
                 tokio::spawn(async move {
                     let Ok(Ok(line)) = timeout(FIND, async { call.await }).await else { return };
+                    if line.alpn() == files::PROTOCOL {
+                        if inner.knows(line.remote_id()) {
+                            inner.trade(&line, false).await;
+                            let _ = timeout(Duration::from_secs(5), line.closed()).await;
+                        }
+                        return;
+                    }
+                    if line.alpn() == duet::PROTOCOL {
+                        let name = inner.lock().identity.peers.iter().find(|p| p.id == line.remote_id()).map(|p| p.name.clone());
+                        // Wer nicht dazugehört, kommt nicht zu Wort.
+                        if let Some(name) = name
+                            && let Ok(leads) = duet::opened(&line).await
+                        {
+                            inner.play(line, name, leads, true).await;
+                        }
+                        return;
+                    }
                     if let Err(e) = inner.answer(line).await {
                         tracing::info!("Abgleich angenommen und gescheitert: {e}");
                     }
@@ -516,7 +583,7 @@ impl Inner {
     }
 
     fn hello(&self, endpoint: &Endpoint, first: bool, secret: Option<String>) -> Hello {
-        Hello { name: self.name.clone(), places: link::places(&endpoint.addr()), first, shelves: block_in_place(|| self.host.shelves()), secret }
+        Hello { name: self.name.clone(), places: link::places(&endpoint.addr()), first, shelves: block_in_place(|| self.host.shelves()), secret, choice: Some(block_in_place(|| self.host.choice())) }
     }
 
     async fn join(self: &Arc<Self>, link: Link) -> Result<(), Trouble> {
@@ -581,6 +648,16 @@ impl Inner {
                 let online = self.online(&endpoint).await;
                 for peer in peers {
                     match self.call(&endpoint, link::address(peer.id, &peer.places), None).await {
+                        // Läuft für sich weiter, damit der übrige Abgleich nicht darauf wartet.
+                        Ok(()) if block_in_place(|| self.host.choice()).files && !self.lock().trading => {
+                            let (inner, endpoint, to) = (self.clone(), endpoint.clone(), link::address(peer.id, &peer.places));
+                            tokio::spawn(async move {
+                                if let Ok(Ok(line)) = timeout(FIND, endpoint.connect(to, files::PROTOCOL)).await {
+                                    inner.trade(&line, true).await;
+                                    line.close(0_u32.into(), b"");
+                                }
+                            });
+                        }
                         Ok(()) => {}
                         Err(Trouble::Away) if !online => trouble = Some(Trouble::Offline),
                         Err(Trouble::Parted) => {
@@ -611,11 +688,12 @@ impl Inner {
             let (mut tx, mut rx) = line.open_bi().await?;
             send(&mut tx, &self.hello(endpoint, first, secret)).await?;
             let Answer { hello, entries } = receive(&mut rx, WHOLE).await?;
+            let first = self.agree(&hello) || first || hello.first;
             // Zuerst ausrechnen, was fehlt; nach dem Zusammenlegen sähe man den Unterschied nicht mehr.
             let mine = block_in_place(|| self.host.differing(hello.shelves.clone()));
             send(&mut tx, &mine).await?;
             self.know(id, &hello, None);
-            let here = block_in_place(|| self.host.merge(entries, first || hello.first));
+            let here = block_in_place(|| self.host.merge(entries, first));
             let there: Verdict = receive(&mut rx, GREETING).await?;
             Ok::<_, Failure>((hello, here, there))
         };
@@ -634,6 +712,61 @@ impl Inner {
                 let parted = matches!(reason, Some(ConnectionError::ApplicationClosed(close)) if close.error_code == UNKNOWN.into());
                 Err(if parted { Trouble::Parted } else { Trouble::Away })
             }
+        }
+    }
+
+    /// Eine App vor 1.2 kennt keine Wahl; dann gilt die eigene.
+    fn agree(&self, hello: &Hello) -> bool {
+        hello.choice.is_some_and(|theirs| block_in_place(|| self.host.agree(theirs)))
+    }
+
+    /// Tauscht Dateien, falls gewünscht. Immer nur einmal zugleich.
+    async fn trade(&self, line: &Connection, caller: bool) {
+        if !block_in_place(|| self.host.choice()).files || std::mem::replace(&mut self.lock().trading, true) {
+            return;
+        }
+        self.tell();
+        let go = || !self.lock().held;
+        let part = self.file.with_extension("teil");
+        if files::direct(line).await && let Err(e) = files::trade(line, &self.host, &part, caller, go).await {
+            tracing::info!("Dateien: {e}");
+        }
+        self.lock().trading = false;
+        self.tell();
+    }
+
+    async fn together(self: &Arc<Self>, peer: &Peer, leads: bool) -> Result<(), Failure> {
+        if self.lock().held {
+            return Err("das Netz kostet Daten".into());
+        }
+        let endpoint = self.endpoint().await.map_err(|t| format!("{t:?}"))?;
+        self.online(&endpoint).await;
+        let line = timeout(FIND, endpoint.connect(link::address(peer.id, &peer.places), duet::PROTOCOL)).await??;
+        if !files::direct(&line).await {
+            return Err("nur über Umwege erreichbar".into());
+        }
+        duet::open(&line, leads).await?;
+        self.play(line, peer.name.clone(), leads, false).await;
+        Ok(())
+    }
+
+    /// Spielt gemeinsam, bis eine Seite aufhört.
+    async fn play(&self, line: Connection, name: String, leads: bool, invited: bool) {
+        let (duet, ends) = Duet::new(line.clone(), name, leads, invited);
+        let slot = || self.duet.lock().unwrap_or_else(|e| e.into_inner());
+        // Mehr als zu zweit geht nicht: Das neue löst das alte ab.
+        let old = slot().replace(duet.clone());
+        if let Some(old) = old {
+            old.end();
+        }
+        self.host.duet(News::Begun(duet.clone()));
+        if let Err(e) = duet::talk(&duet, ends, |said| self.host.duet(News::Said(said)), || !self.lock().held).await {
+            tracing::info!("Gemeinsam spielen: {e}");
+        }
+        line.close(0_u32.into(), b"");
+        // Wurde es abgelöst, läuft schon das nächste.
+        if slot().take_if(|now| Arc::ptr_eq(now, &duet)).is_some() {
+            self.host.duet(News::Ended(duet.name.clone()));
         }
     }
 
@@ -657,6 +790,7 @@ impl Inner {
             }
         }
         self.know(id, &theirs, None);
+        let first = self.agree(&theirs) || first;
         let Some(endpoint) = self.lock().endpoint.clone() else { return Ok(()) };
         let answer = Answer { hello: self.hello(&endpoint, first, None), entries: block_in_place(|| self.host.differing(theirs.shelves.clone())) };
         send(&mut tx, &answer).await?;

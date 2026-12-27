@@ -4,10 +4,11 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
-/// So viel fertiger Ton liegt höchstens bereit; mehr würde Lautstärke und Pause träge machen.
-const SECONDS: f32 = 0.25;
+/// So viel fertiger Ton liegt gewöhnlich höchstens bereit; mehr würde Klang und Tempo träge machen.
+pub const SECONDS: f32 = 0.25;
 
 #[derive(Debug)]
 pub enum OutputError {
@@ -51,7 +52,41 @@ impl Volume {
     }
 }
 
+/// Welcher Wert wann aus dem Lautsprecher kommt.
+struct Heard {
+    since: Instant,
+    /// Ungerade, solange gerade geschrieben wird: Der Rückruf des Systems darf auf kein Schloss warten.
+    turn: AtomicU32,
+    frame: AtomicU64,
+    time: AtomicI64,
+}
+
+impl Heard {
+    fn new() -> Self {
+        Heard { since: Instant::now(), turn: AtomicU32::new(0), frame: AtomicU64::new(0), time: AtomicI64::new(-1) }
+    }
+
+    fn note(&self, frame: u64, delay: Duration) {
+        self.turn.fetch_add(1, Ordering::AcqRel);
+        self.frame.store(frame, Ordering::Release);
+        self.time.store((self.since.elapsed() + delay).as_micros() as i64, Ordering::Release);
+        self.turn.fetch_add(1, Ordering::Release);
+    }
+
+    fn read(&self) -> Option<(u64, Instant)> {
+        // Trifft es ein paar Mal mitten ins Schreiben, kommt die Antwort eben beim nächsten Mal.
+        (0..4).find_map(|_| {
+            let turn = self.turn.load(Ordering::Acquire);
+            let (frame, time) = (self.frame.load(Ordering::Acquire), self.time.load(Ordering::Acquire));
+            let whole = turn.is_multiple_of(2) && self.turn.load(Ordering::Acquire) == turn;
+            whole.then_some((frame, u64::try_from(time).ok()?))
+        })
+        .map(|(frame, time)| (frame, self.since + Duration::from_micros(time)))
+    }
+}
+
 pub struct Output {
+    heard: Arc<Heard>,
     producer: Producer<f32>,
     rate: u32,
     lost: Arc<AtomicBool>,
@@ -60,15 +95,17 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn open(volume: Volume) -> Result<Self, OutputError> {
+    /// `seconds`: So viel fertiger Ton hat Platz, gewöhnlich [`SECONDS`].
+    pub fn open(volume: Volume, seconds: f32) -> Result<Self, OutputError> {
         let device = cpal::default_host().default_output_device().ok_or(OutputError::NoDevice)?;
         let supported = device.default_output_config()?;
         let format = supported.sample_format();
         let config: StreamConfig = supported.into();
         let rate = config.sample_rate;
-        let (producer, consumer) = RingBuffer::new((rate as f32 * SECONDS) as usize * CHANNELS);
+        let (producer, consumer) = RingBuffer::new((rate as f32 * seconds) as usize * CHANNELS);
         let lost = Arc::new(AtomicBool::new(false));
-        let sink = Sink { consumer, volume, gain: 0.0, step: 1.0 / (rate as f32 * 0.01), channels: config.channels.into() };
+        let heard = Arc::new(Heard::new());
+        let sink = Sink { consumer, heard: heard.clone(), taken: 0, volume, gain: 0.0, step: 1.0 / (rate as f32 * 0.01), channels: config.channels.into() };
         let stream = match format {
             SampleFormat::F32 => sink.start::<f32>(&device, config, lost.clone()),
             SampleFormat::I16 => sink.start::<i16>(&device, config, lost.clone()),
@@ -77,7 +114,7 @@ impl Output {
             other => return Err(OutputError::Failed(format!("{other}"))),
         }?;
         stream.play()?;
-        Ok(Output { producer, rate, lost, _stream: stream })
+        Ok(Output { heard, producer, rate, lost, _stream: stream })
     }
 
     pub fn rate(&self) -> u32 {
@@ -89,6 +126,11 @@ impl Output {
         self.lost.load(Ordering::Relaxed)
     }
 
+    /// Ein Wert, gezählt ab dem Öffnen, und wann er klingt oder klang.
+    pub fn heard(&self) -> Option<(u64, Instant)> {
+        self.heard.read()
+    }
+
     /// Nimmt, was Platz hat, und liefert die Anzahl der übernommenen Werte.
     pub fn push(&mut self, samples: &[f32]) -> usize {
         let count = samples.len().min(self.producer.slots()) / CHANNELS * CHANNELS;
@@ -98,6 +140,9 @@ impl Output {
 
 struct Sink {
     consumer: Consumer<f32>,
+    heard: Arc<Heard>,
+    /// So viele Werte sind schon geholt.
+    taken: u64,
     volume: Volume,
     gain: f32,
     /// Lautstärke ändert sich über einige Millisekunden, sonst knackt es.
@@ -118,7 +163,11 @@ impl Sink {
                 lost.store(true, Ordering::Relaxed);
             }
         };
-        Ok(device.build_output_stream(config, move |out: &mut [T], _: &_| self.write(out), failed, None)?)
+        Ok(device.build_output_stream(config, move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let time = info.timestamp();
+            self.heard.note(self.taken, time.playback.duration_since(time.callback));
+            self.write(out);
+        }, failed, None)?)
     }
 
     fn write<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T]) {
@@ -127,6 +176,7 @@ impl Sink {
             let ready = self.consumer.slots() >= CHANNELS;
             let mut sound = [0.0; CHANNELS];
             if ready {
+                self.taken += 1;
                 sound = sound.map(|_: f32| self.consumer.pop().unwrap_or(0.0));
             }
             self.gain += (level - self.gain).clamp(-self.step, self.step);
@@ -149,7 +199,7 @@ mod tests {
     fn sink(sound: &[f32], channels: usize) -> Sink {
         let (mut producer, consumer) = RingBuffer::new(sound.len().max(1));
         producer.push_entire_slice(sound).unwrap();
-        Sink { consumer, volume: Volume::default(), gain: 1.0, step: 0.1, channels }
+        Sink { consumer, heard: Arc::new(Heard::new()), taken: 0, volume: Volume::default(), gain: 1.0, step: 0.1, channels }
     }
 
     #[test]
@@ -160,6 +210,19 @@ mod tests {
         let mut mono = [9.0f32; 2];
         sink(&[0.5, 0.3], 1).write(&mut mono);
         assert_eq!([0.4, 0.0], mono);
+    }
+
+    #[test]
+    fn it_tells_when_a_sound_is_heard() {
+        let heard = Heard::new();
+        assert!(heard.read().is_none());
+        heard.note(480, Duration::from_millis(100));
+        let (frame, at) = heard.read().unwrap();
+        assert!(frame == 480 && at > Instant::now() + Duration::from_millis(50));
+        // Was fehlte, zählt nicht mit.
+        let mut s = sink(&[0.5; 4], 2);
+        s.write(&mut [0.0f32; 20]);
+        assert_eq!(2, s.taken);
     }
 
     #[test]

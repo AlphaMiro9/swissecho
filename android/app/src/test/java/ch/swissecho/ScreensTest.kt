@@ -106,7 +106,7 @@ open class ScreensTest {
         shot("00-setup")
         rule.onNodeWithText("Deutsch").performClick()
         shot("00-setup-sender")
-        rule.runOnUiThread { rule.activity.settings.onboarded = true }
+        rule.runOnUiThread { rule.activity.settings.onboarded = true; rule.activity.settings.pairingOffered = true }
         tab(R.string.favorites)
         shot("01-favoriten-leer")
         rule.runOnUiThread { r.suggested().take(7).forEach { r.toggleFavorite(it.id) } }
@@ -273,23 +273,30 @@ open class ScreensTest {
             @Suppress("UNCHECKED_CAST")
             (field.get(devices) as androidx.compose.runtime.MutableState<Any?>).value = view
         }
-        rule.runOnUiThread { rule.activity.settings.onboarded = true }
+        rule.runOnUiThread { rule.activity.settings.onboarded = true; rule.activity.settings.pairingOffered = true }
         rule.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasContentDescription(text(R.string.settings)))
         tab(R.string.settings)
         rule.onNodeWithText(text(R.string.export_)).performScrollTo()
         shot("18-geraete-keines")
         val known = uniffi.swissecho.SyncDevice("a", "Computer im Arbeitszimmer unter dem Dach", 1_790_000_000_000)
-        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, null))
+        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, false, null, uniffi.swissecho.SyncChoice(true, true, true, false)))
         rule.onNodeWithText(text(R.string.export_)).performScrollTo()
         shot("18-geraete")
         rule.onNodeWithText(known.name).performTouchInput { longClick() }
         shot("18-geraete-trennen")
         rule.onNodeWithText(text(R.string.cancel)).performClick()
-        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, uniffi.swissecho.SyncTrouble.AWAY))
+        rule.onNodeWithText(text(R.string.sync_what)).performClick()
+        shot("18-geraete-auswahl")
+        rule.onNodeWithText(text(R.string.finished)).performClick()
+        show(uniffi.swissecho.SyncView(listOf(known), true, null, false, false, uniffi.swissecho.SyncTrouble.AWAY, uniffi.swissecho.SyncChoice(true, true, true, false)))
         rule.runOnUiThread { devices.invitation = CONNECT_LINK + "1/a/b" }
         shot("18-geraete-link")
         rule.runOnUiThread { devices.invitation = "" }
         shot("18-geraete-verbinden")
+        rule.runOnUiThread { devices.invitation = null; rule.activity.settings.pairingOffered = false }
+        show(uniffi.swissecho.SyncView(emptyList(), true, null, false, false, null, uniffi.swissecho.SyncChoice(true, true, true, false)))
+        rule.activityRule.scenario.recreate()
+        shot("18-geraete-vorschlag")
     }
 
     /** Jeder siebte Sender mit seinem Icon. */

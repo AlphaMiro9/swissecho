@@ -3,15 +3,19 @@ use cosmic::iced::{Event, Point, Settings, Size, touch, window};
 use cosmic::widget;
 use iced_test::simulator::Simulator;
 use swissecho_core::feeds::Episode;
-use swissecho_core::library::{Own, Played, Show};
+use swissecho_core::library::{Download, Own, Played, Show, Started};
 use swissecho_core::podcasts::Topic;
 use swissecho_core::programme::Airing;
+use swissecho_core::sync::Choice;
 use swissecho_core::taste::{Kind as Taste, Moment, Profile};
 use swissecho_core::{Library, Region, Station};
 use swissecho_engine::loader::Report;
 use swissecho_engine::cast::Device;
 use swissecho_engine::{Clip, Command, Over, Phase, Remote, Snapshot};
+use swissecho_core::cast::Media;
+use swissecho_core::duet::{Side, Wish};
 use swissecho_sync::View;
+use swissecho_sync::duet::{News, Said};
 
 use crate::peers::{Ask, Job};
 use crate::presence::Press;
@@ -184,16 +188,46 @@ fn the_code_lives_as_long_as_its_sheet() {
     state.update(Message::Peers(View { link: Some(link()), ..phone(false) }));
     assert!(state.code.is_some());
     click(&mut state, tall, "Link kopieren");
-    // Das Handy hat ihn gelesen: Das Fenster geht von selbst zu.
+    // Das Handy hat ihn gelesen: Statt des Codes steht da, dass es verbunden ist und was abgeglichen wird.
     let done = state.update(Message::Peers(phone(true)));
     assert_eq!(vec![Job::EndInvite], jobs(done));
-    assert!(state.sheet.is_none() && state.code.is_none());
-    assert_eq!("Verbunden mit Pixel 9 in der Küche", state.notice.as_ref().unwrap().0);
+    assert!(state.code.is_none() && see(&state, tall).find("Verbunden mit Pixel 9 in der Küche").is_ok());
+    assert!(!state.ledger.choice().files, "Dateien nur auf Wunsch");
+    let chosen = state.update(Message::Share(Choice { files: true, ..state.ledger.choice() }));
+    assert_eq!(vec![Job::Soon], jobs(chosen));
+    assert!(state.ledger.choice().files && state.noted);
+    click(&mut state, tall, "Fertig");
+    assert!(state.sheet.is_none());
+    click(&mut state, tall, "Was abgeglichen wird");
+    assert_eq!(Some(Sheet::Shared(None)), state.sheet);
+    state.update(Message::Close);
     let tapped = click(&mut state, tall, "Pixel 9 in der Küche");
     assert_eq!(vec![Job::Now], jobs(tapped));
     state.update(Message::Open(Sheet::Confirm(Doom::Part("a".into(), "Pixel".into()))));
     let parted = click(&mut state, DESK, "Trennen");
     assert_eq!(vec![Job::Part("a".into())], jobs(parted));
+}
+
+#[test]
+fn pairing_is_offered_only_once() {
+    let mut state = state("de");
+    state.offer_pairing();
+    assert_eq!(Some(Sheet::Pair), state.sheet);
+    click(&mut state, DESK, "Nein danke");
+    state.offer_pairing();
+    assert!(state.sheet.is_none() && state.changed);
+    // Wer schon verbunden ist oder gerade erst einrichtet, wird nicht gefragt.
+    let mut paired = self::state("de");
+    paired.update(Message::Peers(phone(true)));
+    paired.offer_pairing();
+    let mut fresh = self::state("de");
+    fresh.library.settings.onboarded = false;
+    fresh.offer_pairing();
+    assert!(paired.sheet.is_none() && fresh.sheet.is_none());
+    let mut yes = self::state("de");
+    yes.offer_pairing();
+    let jobs = click(&mut yes, DESK, "Verbinden");
+    assert!(yes.sheet == Some(Sheet::Connect) && matches!(jobs[..], [Action::Job(Job::Invite)]));
 }
 
 #[test]
@@ -946,12 +980,15 @@ fn bilder() {
             }
             "geraete" => {
                 sheet(&mut state, Sheet::Cast);
+                state.update(Message::Peers(phone(true)));
                 state.devices = ["Stube", "Küche mit einem ausgesprochen langen Namen am Kühlschrank", "Büro"].map(|name| Device { name: name.into(), address: ([192, 168, 1, 5], 8009).into() }).into();
             }
             "verbinden" => {
                 sheet(&mut state, Sheet::Connect);
                 state.update(Message::Peers(View { link: Some(link()), ..phone(false) }));
             }
+            "gekoppelt" => sheet(&mut state, Sheet::Shared(Some("Pixel 9 in der Küche".into()))),
+            "vorschlag" => sheet(&mut state, Sheet::Pair),
             "verbunden" => {
                 state.update(Message::Go(Tab::Settings));
                 state.update(Message::Peers(phone(true)));
@@ -1035,7 +1072,7 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt", "schmal", "breit", "laden", "ladenkarte"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "gekoppelt", "vorschlag", "verbunden", "trennen", "eingeklappt", "schmal", "breit", "laden", "ladenkarte"];
     // Mit BILDER="start,player" nur diese.
     let wish = std::env::var("BILDER").unwrap_or_default();
     let looks: Vec<_> = looks.into_iter().filter(|look| wish.is_empty() || wish.split(',').any(|w| w == *look)).collect();
@@ -1066,19 +1103,26 @@ fn two_apps_meet_and_stay_the_same() {
     use crate::peers::Bridge;
     use swissecho_sync::Service;
     struct App {
+        name: &'static str,
         state: State,
         service: Service,
         news: tokio::sync::mpsc::UnboundedReceiver<Message>,
-        file: std::path::PathBuf,
+        folder: std::path::PathBuf,
+        /// Was die Wiedergabe tun sollte, und was vom gemeinsamen Spielen kam.
+        commands: Vec<Command>,
+        duet: Vec<News>,
     }
-    let app = |name: &str| {
-        let file = std::env::temp_dir().join(format!("swissecho-{name}-{}.json", std::process::id()));
-        let _ = std::fs::remove_file(&file);
+    let app = |name: &'static str| {
+        let folder = std::env::temp_dir().join(format!("swissecho-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        for one in ["Podcasts", "Musik"] {
+            std::fs::create_dir_all(folder.join(one)).unwrap();
+        }
         let (send, news) = tokio::sync::mpsc::unbounded_channel();
-        let service = Service::start(file.clone(), name, std::sync::Arc::new(Bridge(send)));
+        let service = Service::start(folder.join("geraete.json"), name, std::sync::Arc::new(Bridge { to: send, podcasts: folder.join("Podcasts"), recordings: folder.join("Musik") }));
         // Der Test bleibt auf diesem Rechner.
         service.reach(false);
-        App { state: state("de"), service, news, file }
+        App { name, state: state("de"), service, news, folder, commands: Vec::new(), duet: Vec::new() }
     };
     fn until(apps: &mut [App; 2], what: &str, test: impl Fn(&[App; 2]) -> bool) {
         let start = std::time::Instant::now();
@@ -1086,7 +1130,19 @@ fn two_apps_meet_and_stay_the_same() {
             assert!(start.elapsed().as_secs() < 25, "{what}: {:?}", apps.each_ref().map(|a| a.service.view()));
             for app in apps.iter_mut() {
                 while let Ok(message) = app.news.try_recv() {
-                    app.state.update(message);
+                    // Das Handy ist hier nur nachgestellt: Es hat keinen Zustand, der mitspielt.
+                    if let (Message::Duet(news), "Handy") = (&message, app.name) {
+                        app.duet.push(news.clone());
+                        continue;
+                    }
+                    for action in app.state.update(message) {
+                        match action {
+                            Action::Engine(command) => app.commands.push(command),
+                            Action::Job(Job::Tell(now)) => app.service.say(Said::Now(now)),
+                            Action::Job(Job::Apart) => app.service.apart(),
+                            _ => {}
+                        }
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1106,7 +1162,7 @@ fn two_apps_meet_and_stay_the_same() {
     let same = |a: &[App; 2]| a[0].state.library.shared() == a[1].state.library.shared();
     until(&mut apps, "Verbinden", |a| same(a) && a.iter().all(|a| ids[..2].iter().all(|id| a.state.library.is_favorite(id))));
     // Das Blatt mit dem Code geht von selbst zu.
-    until(&mut apps, "Blatt", |a| a[0].state.sheet.is_none());
+    until(&mut apps, "Blatt", |a| a[0].state.sheet == Some(Sheet::Shared(Some("Handy".into()))));
 
     // Danach reicht eine Änderung auf einem Gerät, auch das Entfernen.
     for app in &mut apps {
@@ -1117,7 +1173,50 @@ fn two_apps_meet_and_stay_the_same() {
     assert!(apps[1].state.note());
     apps[1].service.touch(true);
     until(&mut apps, "Änderung", |a| same(a) && !a[0].state.library.is_favorite(&ids[0]) && a[0].state.library.is_favorite(&ids[2]));
+
+    // Auf Wunsch kommen auch geladene Folgen und Aufnahmen herüber.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let song = apps[0].folder.join("Musik/SRF 3 2026-12-24.mp3");
+    std::fs::write(&song, "Lied").unwrap();
+    std::fs::File::options().write(true).open(&song).unwrap().set_modified(old).unwrap();
+    std::fs::write(apps[1].folder.join("Podcasts/eins.audio"), "Folge").unwrap();
+    let entry = Started { url: "https://a.ch/1.mp3".into(), title: "Eins".into(), ..Default::default() };
+    apps[1].state.library.downloads.push(Download { id: "1".into(), entry, file: "eins.audio".into(), done: true });
+    let choice = Choice { files: true, ..apps[0].state.ledger.choice() };
+    apps[0].state.update(Message::Share(choice));
+    apps[0].service.touch(true);
+    let there = apps[1].folder.join("Musik/SRF 3 2026-12-24.mp3");
+    until(&mut apps, "Dateien", |a| there.exists() && a[0].state.library.downloads.len() == 1 && a.iter().all(|a| !a.service.view().trading));
+    assert!(apps[1].state.ledger.choice().files);
+    assert_eq!("Lied", std::fs::read_to_string(there).unwrap());
+    let got = &apps[0].state.library.downloads[0];
+    assert!(got.done && got.entry.title == "Eins");
+    assert_eq!("Folge", std::fs::read_to_string(apps[0].folder.join("Podcasts").join(&got.file)).unwrap());
+
+    // Zusammen spielen: angefangen am Handy, der Ton kommt vom Computer.
+    let pc = apps[1].service.view().devices[0].id.clone();
+    apps[1].service.together(&pc, false);
+    until(&mut apps, "Zusammen", |a| a[0].state.duet.is_some() && a[1].duet.iter().any(|n| matches!(n, News::Begun(_))));
+    assert!(matches!(&apps[0].commands[..], [.., Command::Together(Some(p))] if p.side == Side::Both));
+    let station = apps[0].state.catalog.stations[40].clone();
+    apps[1].service.say(Said::Wish(Wish::Play(Media { url: station.url.clone(), title: "egal".into(), live: true, ..Default::default() })));
+    apps[1].service.say(Said::Wish(Wish::Side(Side::Left)));
+    until(&mut apps, "Wunsch", |a| {
+        let last = a[1].duet.iter().rev().find_map(|n| if let News::Said(Said::Now(now)) = n { Some(now) } else { None });
+        last.is_some_and(|now| now.side == Side::Left && now.media.as_ref().is_some_and(|m| m.url == station.url && m.title == station.name))
+    });
+    assert!(apps[0].commands.iter().any(|c| matches!(c, Command::Play(s) if s.id == station.id)));
+    assert!(matches!(&apps[0].commands[..], [.., Command::Together(Some(p))] if p.side == Side::Left));
+    apps[0].state.sheet = Some(Sheet::Cast);
+    let mut page = see(&apps[0].state, DESK);
+    assert!(page.find("Handy links, Computer rechts").is_ok() && page.find("Wieder einzeln spielen").is_ok());
+    drop(page);
+    apps[1].service.apart();
+    until(&mut apps, "Ende", |a| a[0].state.duet.is_none() && matches!(a[1].duet.last(), Some(News::Ended(_))));
+    assert!(matches!(apps[0].commands.last(), Some(Command::Together(None))));
+    assert_eq!("Handy spielt nicht mehr mit", apps[0].state.notice.as_ref().unwrap().0);
     for app in apps {
-        let _ = std::fs::remove_file(&app.file);
+        drop(app.service);
+        let _ = std::fs::remove_dir_all(&app.folder);
     }
 }

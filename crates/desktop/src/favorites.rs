@@ -83,7 +83,7 @@ impl State {
 pub fn recordings(folder: &Path) -> Vec<std::path::PathBuf> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut found: Vec<_> = entries
-        .filter(|e| e.path().extension().is_some_and(|end| end == "mp3" || end == "aac"))
+        .filter(|e| e.path().extension().is_some_and(|end| ["mp3", "aac", "m4a"].iter().any(|known| end == *known)))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();

@@ -16,6 +16,7 @@ use swissecho_core::library::BACKUP;
 use swissecho_core::sync::Ledger;
 use swissecho_core::taste::{Moment, Profile};
 use swissecho_core::{Catalog, Library, Station};
+use swissecho_sync::duet::Said;
 use swissecho_engine::cast::Search;
 use swissecho_engine::loader::Loader;
 use swissecho_engine::podcasts::{Podcasts, tidy};
@@ -218,6 +219,10 @@ impl Window {
                     Job::Part(id) => self.peers.part(&id),
                     Job::Reach(on) => self.peers.reach(on),
                     Job::Now => self.peers.sync(),
+                    Job::Soon => self.peers.touch(true),
+                    Job::Together(id) => self.peers.together(&id, true),
+                    Job::Apart => self.peers.apart(),
+                    Job::Tell(now) => self.peers.say(Said::Now(now)),
                 }
                 Task::none()
             }
@@ -479,8 +484,9 @@ impl Application for Window {
             Loaded::Found(ledger) => ledger,
             Loaded::Missing | Loaded::Broken => Ledger::new(random as u32),
         };
-        let peers = Service::start(data.path(PEERS), &peers::name(), Arc::new(Bridge(devices.clone())));
+        let peers = Service::start(data.path(PEERS), &peers::name(), Arc::new(Bridge { to: devices.clone(), podcasts: state.shows.folder.clone(), recordings: recordings.clone() }));
         state.meet(peers.view());
+        state.offer_pairing();
         let mut window = Window {
             core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, peers, held: false, face, hidden: false, size: SIZE,
             #[cfg(target_os = "linux")]

@@ -226,6 +226,7 @@
     <string name="topic_tech">Technology</string>
     <string name="retry">Try again</string>
     <string name="cast">Play on Chromecast</string>
+    <string name="cast_where">Where should it play?</string>
     <string name="cast_on">Playing on %s</string>
     <string name="cast_searching">Looking for devices on your Wi-Fi…</string>
     <string name="cast_hint">Is the device switched on and on the same Wi-Fi?</string>
@@ -233,6 +234,15 @@
     <string name="cast_ended">%s disconnected</string>
     <string name="cast_unsupported">Recordings only play on this phone</string>
     <string name="cast_failed">Device selection is not available right now</string>
+    <string name="cast_pick">Choose a Chromecast</string>
+    <string name="duet_with">Together with %s</string>
+    <string name="duet_text">The sound comes from both devices at once.</string>
+    <string name="duet_both">Both play everything</string>
+    <string name="duet_left">Phone left, computer right</string>
+    <string name="duet_right">Computer left, phone right</string>
+    <string name="duet_end">Stop playing together</string>
+    <string name="duet_ended">%s is no longer playing along</string>
+    <string name="duet_failed">%s can’t be reached right now. Both need the same Wi-Fi, and SwissEcho must be open there.</string>
     <string name="devices">Devices</string>
     <string name="devices_text">Favourites, podcasts and saved titles stay the same on both. Encrypted, without an account.</string>
     <string name="synced">Last synced: %1$s</string>
@@ -260,6 +270,20 @@
     <string name="connect_confirm">Only connect if you see this code on your own computer right now.</string>
     <string name="connect_lan">Android will ask about nearby devices. With this permission, both find each other on Wi-Fi. Without it, syncing only works over the internet.</string>
     <string name="connect_go">Connect</string>
+    <string name="connected_text">Both devices now stay in step. Choose what to include.</string>
+    <string name="finished">Done</string>
+    <string name="sync_what">What to sync</string>
+    <string name="sync_what_text">Applies to all connected devices.</string>
+    <string name="sync_stations">Favourites and your own stations</string>
+    <string name="sync_titles">Saved titles</string>
+    <string name="sync_podcasts">Podcasts and listening positions</string>
+    <string name="sync_files">Downloaded episodes and recordings</string>
+    <string name="sync_files_text">They go straight from device to device and take up space on both. If you delete a file, it stays on the other one.</string>
+    <string name="sync_trading">Transferring files …</string>
+    <string name="pair_title">On your computer too?</string>
+    <string name="pair_text">SwissEcho is also available for Linux and Windows. Connect the two and you have the same favourites everywhere and continue podcasts where you left off. No account needed.</string>
+    <string name="pair_no">No thanks</string>
+    <string name="pair_hint">You will find it later in the settings under “Devices”.</string>
     <string name="new_version">Version %1$s is here</string>
     <string name="new_version_text">View and download on GitHub</string>
 </resources>

@@ -4,7 +4,11 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use swissecho_core::sync::{Entries, Ledger, Refusal, Shared};
+use swissecho_sync::duet::{News, Said};
+use swissecho_core::library::Started;
+
+use crate::duet::{DuetNow, SyncDuet};
+use swissecho_core::sync::{Choice, Entries, Ledger, Parcel, Refusal, Shared};
 use swissecho_sync::{self as sync, Service};
 
 /// Länger wartet der Abgleich nicht auf den Hauptthread.
@@ -35,6 +39,39 @@ pub struct SyncBeacon {
     pub port: u16,
 }
 
+/// Was abgeglichen wird.
+#[derive(uniffi::Record)]
+pub struct SyncChoice {
+    pub stations: bool,
+    pub titles: bool,
+    pub podcasts: bool,
+    /// Geladene Folgen und Aufnahmen.
+    pub files: bool,
+}
+
+/// Eine geladene Folge (`entry` als JSON wie in «Weiterhören») oder eine Aufnahme (`name` mit Endung).
+#[derive(uniffi::Record)]
+pub struct SyncFile {
+    pub name: String,
+    pub size: u64,
+    pub id: String,
+    pub entry: Option<String>,
+}
+
+impl From<Parcel> for SyncFile {
+    fn from(p: Parcel) -> Self {
+        SyncFile { name: p.name, size: p.size, id: p.id, entry: p.entry.and_then(|e| serde_json::to_string(&e).ok()) }
+    }
+}
+
+fn parcel(file: SyncFile) -> Option<Parcel> {
+    let entry: Option<Started> = match file.entry {
+        Some(text) => Some(serde_json::from_str(&text).ok()?),
+        None => None,
+    };
+    Some(Parcel { name: file.name, size: file.size, id: file.id, entry })
+}
+
 #[derive(uniffi::Record)]
 pub struct SyncView {
     pub devices: Vec<SyncDevice>,
@@ -42,11 +79,14 @@ pub struct SyncView {
     pub anywhere: bool,
     pub beacon: Option<SyncBeacon>,
     pub busy: bool,
+    /// Es sind Dateien unterwegs.
+    pub trading: bool,
     pub trouble: Option<SyncTrouble>,
+    pub choice: SyncChoice,
 }
 
-impl From<sync::View> for SyncView {
-    fn from(view: sync::View) -> Self {
+impl SyncView {
+    fn new(view: sync::View, choice: Choice) -> Self {
         let trouble = view.trouble.map(|trouble| match trouble {
             sync::Trouble::Offline => SyncTrouble::Offline,
             sync::Trouble::Away => SyncTrouble::Away,
@@ -60,7 +100,9 @@ impl From<sync::View> for SyncView {
             anywhere: view.anywhere,
             beacon: view.beacon.map(|(name, port)| SyncBeacon { name, port }),
             busy: view.busy,
+            trading: view.trading,
             trouble,
+            choice: SyncChoice { stations: choice.stations, titles: choice.titles, podcasts: choice.podcasts, files: choice.files },
         }
     }
 }
@@ -70,6 +112,18 @@ pub trait SyncHost: Send + Sync {
     /// Führt den Auftrag bald auf dem Hauptthread aus. Nur dort ändert sich der Bestand; so überholen sich zwei Änderungen nie.
     fn post(&self, job: Arc<SyncJob>);
     fn changed(&self, view: SyncView);
+    /// Geladene Folgen und fertige Aufnahmen. Darf dauern; wird nie auf dem Hauptthread gerufen, wie die zwei darunter.
+    fn files(&self) -> Vec<SyncFile>;
+    /// Eine Datei zum Lesen als Nummer, die Rust danach schliesst; -1, wenn es sie nicht mehr gibt.
+    fn open(&self, file: SyncFile) -> i32;
+    /// Eine Datei des anderen Geräts liegt ganz in `part`. Meldet, ob sie an ihrem Platz ist.
+    fn receive(&self, file: SyncFile, part: String) -> bool;
+    /// Handy und Computer spielen ab jetzt zugleich.
+    fn together(&self, duet: Arc<SyncDuet>);
+    /// Am Computer hat sich etwas geändert.
+    fn playing_there(&self, now: DuetNow);
+    /// Nicht mehr zusammen mit diesem Gerät; mit `failed` kam es gar nicht zustande.
+    fn apart(&self, name: String, failed: bool);
 }
 
 enum Ask {
@@ -100,7 +154,7 @@ impl SyncJob {
                 Ask::Merge(theirs, first, to) => {
                     let done = ledger.merge(theirs, first, now());
                     let _ = to.try_send(done);
-                    let merged = ledger.shared();
+                    let merged = ledger.shared(&shared);
                     if done.is_ok() && merged != shared {
                         return serde_json::to_string(&merged).ok();
                     }
@@ -175,7 +229,53 @@ impl sync::Host for Bridge {
     }
 
     fn changed(&self, view: sync::View) {
-        self.host.changed(view.into());
+        self.host.changed(SyncView::new(view, self.choice()));
+    }
+
+    fn duet(&self, news: News) {
+        match news {
+            News::Begun(duet) => self.host.together(Arc::new(SyncDuet(duet))),
+            News::Said(Said::Now(now)) => self.host.playing_there(now.into()),
+            News::Said(Said::Wish(_)) => {}
+            News::Failed(name) => self.host.apart(name, true),
+            News::Ended(name) => self.host.apart(name, false),
+        }
+    }
+
+    fn choice(&self) -> Choice {
+        self.book.with(|ledger| ledger.choice())
+    }
+
+    fn agree(&self, theirs: Choice) -> bool {
+        self.book.with(|ledger| ledger.agree(theirs, now()))
+    }
+
+    fn files(&self) -> Vec<Parcel> {
+        self.host.files().into_iter().filter_map(parcel).collect()
+    }
+
+    fn missing(&self, theirs: Vec<Parcel>) -> Vec<Parcel> {
+        let mine = sync::Host::files(self);
+        self.book.with(|ledger| ledger.missing(&mine, theirs))
+    }
+
+    #[cfg(unix)]
+    fn open(&self, parcel: &Parcel) -> Option<std::fs::File> {
+        let number = self.host.open(parcel.clone().into());
+        // SAFETY: Kotlin gibt die Nummer mit `detachFd` ganz ab; ab hier gehört sie Rust.
+        (number >= 0).then(|| unsafe { std::os::fd::FromRawFd::from_raw_fd(number) })
+    }
+
+    #[cfg(not(unix))]
+    fn open(&self, _: &Parcel) -> Option<std::fs::File> {
+        None
+    }
+
+    fn receive(&self, parcel: Parcel, part: &Path) {
+        let key = parcel.key().to_owned();
+        if self.host.receive(parcel.into(), part.to_string_lossy().into()) {
+            self.book.with(|ledger| ledger.got(&key));
+        }
     }
 }
 
@@ -198,12 +298,29 @@ impl SyncService {
     }
 
     pub fn view(&self) -> SyncView {
-        self.service.view().into()
+        SyncView::new(self.service.view(), self.book.with(|ledger| ledger.choice()))
+    }
+
+    /// Der Nutzer hat gewählt, was abgeglichen wird; `stock` ist der heutige Bestand.
+    pub fn choose(&self, choice: SyncChoice, stock: String) {
+        let SyncChoice { stations, titles, podcasts, files } = choice;
+        self.book.with(|ledger| {
+            ledger.choose(Choice { stations, titles, podcasts, files, ..Default::default() }, now());
+            if let Ok(shared) = serde_json::from_str(&stock) {
+                ledger.note(&shared, now());
+            }
+        });
+        self.service.touch(true);
     }
 
     /// Verbindet sich mit dem Computer hinter dem Link aus dem QR-Code.
     pub fn join(&self, link: String) {
         self.service.join(&link);
+    }
+
+    /// Spielt mit diesem Computer zugleich; der Ton kommt von dort.
+    pub fn together(&self, id: String) {
+        self.service.together(&id, false);
     }
 
     pub fn part(&self, id: String) {

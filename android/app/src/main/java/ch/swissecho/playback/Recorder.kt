@@ -26,13 +26,14 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import uniffi.swissecho.SyncFile
 import kotlin.concurrent.thread
 
 private const val FOLDER = "SwissEcho"
 private const val AAC = MediaFormat.MIMETYPE_AUDIO_AAC
 
 /** Eine gespeicherte Aufnahme. */
-data class Recording(val uri: Uri, val name: String, val time: Long, val duration: Long)
+data class Recording(val uri: Uri, val name: String, val time: Long, val duration: Long, val file: String = name)
 
 /** Darunter hört eine Aufnahme auf: Die Datei braucht zum Abschliessen noch Platz, sonst wäre alles verloren. */
 private const val RESERVE = 20L shl 20
@@ -201,7 +202,7 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
     }
 
     /** Zieldatei: ab Android 10 in der Musiksammlung, davor im Ordner der App. */
-    private class Target(private val context: Context, name: String) {
+    private class Target(private val context: Context, name: String, end: String = "m4a") {
         private val uri: Uri?
         private val path: File?
         val file: ParcelFileDescriptor
@@ -209,9 +210,9 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
         init {
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$name.m4a")
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$name.$end")
                     put(MediaStore.Audio.Media.TITLE, name)
-                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                    put(MediaStore.Audio.Media.MIME_TYPE, TYPES.getValue(end))
                     put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$FOLDER")
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
                 }
@@ -221,7 +222,7 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
                 file = checkNotNull(context.contentResolver.openFileDescriptor(uri, "rw"))
             } else {
                 uri = null
-                path = File(checkNotNull(folder(context)), "$name.m4a")
+                path = File(checkNotNull(folder(context)), "$name.$end")
                 file = ParcelFileDescriptor.open(path, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE)
             }
         }
@@ -240,12 +241,41 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
     companion object {
         private fun folder(context: Context) = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.apply { mkdirs() }
 
+        /** Der Computer speichert, was der Sender schickt; darum gibt es neben m4a auch andere Endungen. */
+        private val TYPES = mapOf(
+            "m4a" to "audio/mp4", "aac" to "audio/aac", "mp3" to "audio/mpeg", "ogg" to "audio/ogg", "opus" to "audio/ogg", "flac" to "audio/flac", "ts" to "video/mp2t",
+        )
+        private val ending = Regex("\\.(${TYPES.keys.joinToString("|")})$")
+
+        /** Eine laufende Aufnahme ist im Verzeichnis noch als unfertig vermerkt und fehlt darum in [list]. */
+        fun files(context: Context): List<SyncFile> = list(context).mapNotNull { r ->
+            val size = runCatching { context.contentResolver.openFileDescriptor(r.uri, "r")?.use { it.statSize } }.getOrNull() ?: 0
+            if (size > 0) SyncFile(r.file, size.toULong(), "", null) else null
+        }
+
+        fun open(context: Context, name: String): ParcelFileDescriptor? = runCatching {
+            list(context).firstOrNull { it.file == name }?.let { context.contentResolver.openFileDescriptor(it.uri, "r") }
+        }.getOrNull()
+
+        /** Eine Aufnahme vom Computer. */
+        fun receive(context: Context, name: String, part: File): Boolean {
+            val end = name.substringAfterLast('.')
+            if (end !in TYPES) return false
+            if (list(context).any { it.file == name }) return true
+            val target = runCatching { Target(context, name.removeSuffix(".$end"), end) }.onFailure { Log.w("SwissEcho", "Aufnahme vom Computer", it) }.getOrNull() ?: return false
+            val done = runCatching {
+                ParcelFileDescriptor.AutoCloseOutputStream(target.file).use { out -> part.inputStream().use { it.copyTo(out) } }
+            }.onFailure { Log.w("SwissEcho", "Aufnahme vom Computer", it) }.isSuccess
+            target.finish(done)
+            return done
+        }
+
         /** Alle Aufnahmen, neuste zuerst. Nicht im Hauptthread aufrufen. */
         fun list(context: Context): List<Recording> {
             if (Build.VERSION.SDK_INT < 29) {
-                return folder(context)?.listFiles { f -> f.extension == "m4a" }.orEmpty()
+                return folder(context)?.listFiles { f -> f.extension in TYPES }.orEmpty()
                     .sortedByDescending { it.lastModified() }
-                    .map { Recording(Uri.fromFile(it), it.nameWithoutExtension, it.lastModified(), 0) }
+                    .map { Recording(Uri.fromFile(it), it.nameWithoutExtension, it.lastModified(), 0, it.name) }
             }
             val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val columns = arrayOf(
@@ -262,7 +292,7 @@ class Recorder(private val context: Context, private val onEnd: (saved: Boolean)
                 while (c.moveToNext()) {
                     found += Recording(
                         ContentUris.withAppendedId(collection, c.getLong(0)),
-                        c.getString(1).removeSuffix(".m4a"), c.getLong(2) * 1000, c.getLong(3),
+                        c.getString(1).replace(ending, ""), c.getLong(2) * 1000, c.getLong(3), c.getString(1),
                     )
                 }
             }

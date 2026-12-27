@@ -120,6 +120,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.swissecho.Kind
+import uniffi.swissecho.SyncChoice
 import uniffi.swissecho.SyncDevice
 import uniffi.swissecho.SyncTrouble
 
@@ -599,10 +600,12 @@ private fun Peers() {
     val trouble = view.trouble?.let { stringResource(words(it)) }
     var connecting by rememberSaveable { mutableStateOf(false) }
     var parting by remember { mutableStateOf<SyncDevice?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     Group(stringResource(R.string.devices)) {
         view.devices.forEachIndexed { i, device ->
             val detail = when {
                 view.busy -> stringResource(R.string.syncing)
+                view.trading -> stringResource(R.string.sync_trading)
                 trouble != null -> trouble
                 device.synced == 0L -> stringResource(R.string.synced_never)
                 else -> stringResource(R.string.synced, DateUtils.formatDateTime(context, device.synced, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME))
@@ -616,6 +619,7 @@ private fun Peers() {
         if (view.devices.isEmpty()) {
             Entry(R.drawable.ic_devices, stringResource(R.string.connect_computer), trouble ?: stringResource(R.string.devices_text), Edge.ONLY) { connecting = true }
         } else {
+            Entry(R.drawable.ic_check, stringResource(R.string.sync_what), stringResource(R.string.sync_what_text), Edge.MIDDLE) { choosing = true }
             Entry(R.drawable.ic_add, stringResource(R.string.connect_computer), stringResource(R.string.devices_text), Edge.MIDDLE) { connecting = true }
             Item(
                 R.drawable.ic_wifi, stringResource(R.string.sync_anywhere), stringResource(R.string.sync_anywhere_text), Edge.BOTTOM,
@@ -624,9 +628,38 @@ private fun Peers() {
         }
     }
     if (connecting) ConnectSheet("") { connecting = false }
+    if (choosing) SharedSheet { choosing = false }
     parting?.let { device ->
         Confirm(stringResource(R.string.part_title, device.name), stringResource(R.string.part_text), { parting = null }, R.string.part) { devices.part(device.id) }
     }
+}
+
+/** Was abgeglichen wird. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SharedSheet(close: () -> Unit) = ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(R.string.sync_what), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        Shared(stringResource(R.string.sync_what_text), close)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Shared(intro: String, close: () -> Unit) {
+    val devices = LocalContext.current.devices
+    val now = devices.view.choice
+    Text(intro, style = MaterialTheme.typography.bodyLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Toggle(R.drawable.ic_heart, stringResource(R.string.sync_stations), Edge.TOP, now.stations) { devices.choose(now.copy(stations = it)) }
+        Toggle(R.drawable.ic_bookmark, stringResource(R.string.sync_titles), Edge.MIDDLE, now.titles) { devices.choose(now.copy(titles = it)) }
+        Toggle(R.drawable.ic_mic, stringResource(R.string.sync_podcasts), Edge.MIDDLE, now.podcasts) { devices.choose(now.copy(podcasts = it)) }
+        Item(
+            R.drawable.ic_save, stringResource(R.string.sync_files), stringResource(R.string.sync_files_text), Edge.BOTTOM,
+            Modifier.toggleable(now.files, role = Role.Switch) { devices.choose(now.copy(files = it)) }, trailing = { Tick(now.files) },
+        )
+    }
+    Button(close, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.finished)) }
 }
 
 /** Mit dem Computer verbinden. [link] kommt von ausserhalb der App; ohne ihn liest die Kamera hier den Code. */
@@ -647,12 +680,9 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
     var blocked by rememberSaveable { mutableStateOf(false) }
     val before = remember { devices.view.devices.map { it.id } }
     val new = view.devices.firstOrNull { it.id !in before || started && it.synced > 0 && !view.busy && view.trouble == null }
-    val welcome = new?.let { stringResource(R.string.connected, it.name) }
-    LaunchedEffect(welcome) {
-        if (welcome == null || !started) return@LaunchedEffect
-        Toast.makeText(context, welcome, Toast.LENGTH_SHORT).show()
-        close()
-    }
+    // Bleibt stehen, auch wenn der nächste Abgleich schon wieder läuft.
+    var connected by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(new?.name) { if (started && connected == null) connected = new?.name }
     fun join() {
         started = true
         devices.join(target)
@@ -679,6 +709,11 @@ internal fun ConnectSheet(link: String, close: () -> Unit) {
             Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            connected?.let {
+                Text(stringResource(R.string.connected, it), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                Shared(stringResource(R.string.connected_text), close)
+                return@Column
+            }
             Text(stringResource(R.string.connect_computer), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(if (link.isEmpty()) R.string.connect_steps else R.string.connect_confirm), style = MaterialTheme.typography.bodyLarge)
             if (scanning) Scanner {

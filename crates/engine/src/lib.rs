@@ -6,6 +6,7 @@ pub mod cast;
 mod episode;
 mod hls;
 pub mod loader;
+mod pair;
 mod player;
 pub mod podcasts;
 mod pulse;
@@ -18,5 +19,6 @@ mod voice;
 pub mod web;
 
 pub use episode::{Clip, Over};
+pub use pair::Partner;
 pub use player::{Command, Engine, Phase, Places, Prefer, Recorded, Remote, Snapshot, Speaker};
 pub use pulse::{Frame, Pulse};

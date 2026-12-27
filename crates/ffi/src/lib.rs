@@ -1,4 +1,5 @@
 //! Schmale Schnittstelle zwischen dem Rust-Kern und Kotlin.
+mod duet;
 mod sync;
 
 use std::sync::Mutex;
@@ -331,6 +332,36 @@ pub struct CastMedia {
     pub speed: f64,
 }
 
+impl From<core::cast::Phase> for CastPhase {
+    fn from(phase: core::cast::Phase) -> Self {
+        use core::cast::Phase;
+        match phase {
+            Phase::Connecting => CastPhase::Connecting,
+            Phase::Idle => CastPhase::Idle,
+            Phase::Loading => CastPhase::Loading,
+            Phase::Playing => CastPhase::Playing,
+            Phase::Paused => CastPhase::Paused,
+            Phase::Ended => CastPhase::Ended,
+            Phase::Failed => CastPhase::Failed,
+            Phase::Closed => CastPhase::Closed,
+        }
+    }
+}
+
+impl From<core::cast::Media> for CastMedia {
+    fn from(m: core::cast::Media) -> Self {
+        let core::cast::Media { url, content_type, title, subtitle, image, live, position, speed } = m;
+        CastMedia { url, content_type, title, subtitle, image, live, position, speed }
+    }
+}
+
+impl From<CastMedia> for core::cast::Media {
+    fn from(m: CastMedia) -> Self {
+        let CastMedia { url, content_type, title, subtitle, image, live, position, speed } = m;
+        core::cast::Media { url, content_type, title, subtitle, image, live, position, speed }
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct CastStatus {
     pub phase: CastPhase,
@@ -375,19 +406,9 @@ impl CastTalk {
     }
 
     pub fn status(&self) -> CastStatus {
-        use core::cast::Phase;
         let s = self.talk().status();
         CastStatus {
-            phase: match s.phase {
-                Phase::Connecting => CastPhase::Connecting,
-                Phase::Idle => CastPhase::Idle,
-                Phase::Loading => CastPhase::Loading,
-                Phase::Playing => CastPhase::Playing,
-                Phase::Paused => CastPhase::Paused,
-                Phase::Ended => CastPhase::Ended,
-                Phase::Failed => CastPhase::Failed,
-                Phase::Closed => CastPhase::Closed,
-            },
+            phase: s.phase.into(),
             position: s.position,
             reports: s.reports,
             duration: s.duration,
@@ -399,16 +420,7 @@ impl CastTalk {
     }
 
     pub fn load(&self, media: CastMedia) {
-        self.talk().load(core::cast::Media {
-            url: media.url,
-            content_type: media.content_type,
-            title: media.title,
-            subtitle: media.subtitle,
-            image: media.image,
-            live: media.live,
-            position: media.position,
-            speed: media.speed,
-        });
+        self.talk().load(media.into());
     }
 
     pub fn ping(&self) {

@@ -19,7 +19,7 @@ const WIDTH: f32 = 440.0;
 const SPEEDS: [u16; 5] = [80, 100, 125, 150, 200];
 
 /// Eine Zeile zum Anklicken.
-fn entry<'a>(symbol: &'static [u8], label: impl Into<std::borrow::Cow<'a, str>>, message: Message) -> Element<'a> {
+pub fn entry<'a>(symbol: &'static [u8], label: impl Into<std::borrow::Cow<'a, str>>, message: Message) -> Element<'a> {
     let label = label.into();
     let content = row::with_capacity(2).push(glyph(symbol, 20)).push(single(text::body(label.clone())).width(Length::Fill)).spacing(theme::spacing().space_s).align_y(Alignment::Center);
     button::custom(content)
@@ -86,6 +86,8 @@ impl State {
             }
             Sheet::Cast => self.devices(),
             Sheet::Connect => (t.connect, self.connect()),
+            Sheet::Shared(new) => (t.sync_what, self.shared_sheet(new.is_some())),
+            Sheet::Pair => (t.pair_phone, self.pair_sheet()),
             Sheet::Show(show) => (&show.title, self.show_menu(show)),
             Sheet::Episode(item) => (&item.episode.title, self.episode_menu(item)),
             Sheet::Notes(item) => (&item.episode.title, self.notes(item)),
@@ -100,6 +102,7 @@ impl State {
             }
         };
         let title = match sheet {
+            Sheet::Shared(Some(name)) => fill(t.connected, &[name]).into(),
             Sheet::Confirm(Doom::Part(_, name)) => fill(t.part_title, &[name]).into(),
             _ => std::borrow::Cow::Borrowed(title),
         };
@@ -110,10 +113,16 @@ impl State {
         match sheet {
             Sheet::Confirm(doom) => dialog.primary_action(button::destructive(if matches!(doom, Doom::Part(..)) { t.part } else { t.delete }).on_press(Message::Doomed(doom.clone()))),
             Sheet::Connect => dialog.primary_action(self.connect_button()),
+            Sheet::Shared(_) => return dialog.primary_action(button::suggested(t.finished).on_press(Message::Close)).into(),
+            Sheet::Pair => dialog.primary_action(button::suggested(t.connect_go).on_press(Message::Open(Sheet::Connect))),
             Sheet::Group(..) => dialog.primary_action(button::suggested(t.save).on_press_maybe(named.then_some(Message::NameGroup))),
             _ => return dialog.secondary_action(button::standard(t.close).on_press(Message::Close)).into(),
         }
-        .secondary_action(button::standard(if *sheet == Sheet::Connect { t.close } else { t.cancel }).on_press(Message::Close))
+        .secondary_action(button::standard(match sheet {
+            Sheet::Connect => t.close,
+            Sheet::Pair => t.pair_no,
+            _ => t.cancel,
+        }).on_press(Message::Close))
         .into()
     }
 
@@ -122,12 +131,18 @@ impl State {
         if let Some(cast) = &self.now.cast {
             return (&cast.name, entry(icons::CAST, t.cast_home, Message::Cast(None)));
         }
-        let content = if self.devices.is_empty() {
+        if let Some(duet) = &self.duet {
+            return (&duet.line.name, self.duet_sheet());
+        }
+        let found = if self.devices.is_empty() {
             column::with_capacity(2).push(text::body(t.cast_searching)).push(text::caption(t.cast_hint)).spacing(theme::spacing().space_xxs).into()
         } else {
             entries(self.devices.iter().map(|device| entry(icons::CAST, device.name.as_str(), Message::Cast(Some(device.clone())))).collect())
         };
-        (t.cast, content)
+        // Verbundene Geräte zuerst: Sie müssen nicht erst gefunden werden.
+        let peers = self.peers.devices.iter().map(|d| entry(icons::DEVICES, fill(t.duet_with, &[&d.name]), Message::Together(Some(d.id.clone()))));
+        let title = if self.peers.devices.is_empty() { t.cast } else { t.cast_where };
+        (title, column::with_children(peers.collect::<Vec<_>>()).push(found).spacing(theme::spacing().space_xs).into())
     }
 
     fn station_menu<'a>(&'a self, id: &'a str, row: Row) -> Element<'a> {

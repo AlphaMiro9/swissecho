@@ -1,4 +1,5 @@
 //! Abgleich mit dem Handy: der Abschnitt «Geräte» in den Einstellungen, der QR-Code und was der Abgleich vom Bestand wissen will.
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
@@ -7,8 +8,11 @@ use cosmic::widget::settings::{item, section};
 use cosmic::widget::{self, button, column, container, icon, text, tooltip};
 use cosmic::{Apply, theme};
 use qrcode::{Color, EcLevel, QrCode};
-use swissecho_core::sync::{Entries, Refusal, Shared};
+use swissecho_core::duet::Now;
+use swissecho_core::library::Download;
+use swissecho_core::sync::{Choice, Entries, Parcel, Refusal, Shared};
 use swissecho_engine::{Command, Phase};
+use swissecho_sync::duet::News;
 use swissecho_sync::{Host, Trouble, View};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -21,9 +25,11 @@ use crate::view::{Element, glyph, icons, sign, single};
 const CODE: u16 = 264;
 /// Länger wartet der Abgleich nicht auf eine Antwort der App.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// So lange muss eine Aufnahme ruhen, bevor sie als fertig gilt.
+const REST: Duration = Duration::from_secs(20);
 
 /// Was der Abgleich tun soll.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     Invite,
     EndInvite,
@@ -32,6 +38,13 @@ pub enum Job {
     /// Auch über das Relay.
     Reach(bool),
     Now,
+    /// Bald, ohne dass jemand darauf wartet.
+    Soon,
+    /// Mit diesem Gerät zugleich spielen.
+    Together(String),
+    Apart,
+    /// Dem mitspielenden Gerät sagen, was läuft.
+    Tell(Now),
 }
 
 /// Was der Abgleich vom Bestand wissen will. Beantwortet wird es dort, wo der Bestand liegt, sonst überholten sich zwei Änderungen.
@@ -40,16 +53,35 @@ pub enum Ask {
     Shelves(SyncSender<Vec<u64>>),
     Differing(Vec<u64>, SyncSender<Entries>),
     Merge(Entries, bool, SyncSender<Result<(), Refusal>>),
+    Choice(SyncSender<Choice>),
+    Agree(Choice, SyncSender<bool>),
+    /// Die geladenen Folgen.
+    Downloads(SyncSender<Vec<Download>>),
+    /// Eigene Dateien und die des anderen Geräts.
+    Missing(Vec<Parcel>, Vec<Parcel>, SyncSender<Vec<Parcel>>),
+    /// Liegt nun hier; bei einer Folge mit dem Namen ihrer Datei.
+    Got(Parcel, String),
 }
 
 /// Reicht Fragen des Abgleichs an den Zustand weiter und wartet auf die Antwort.
-pub struct Bridge(pub UnboundedSender<Message>);
+pub struct Bridge {
+    pub to: UnboundedSender<Message>,
+    pub podcasts: PathBuf,
+    pub recordings: PathBuf,
+}
 
 impl Bridge {
     fn ask<T>(&self, question: impl FnOnce(SyncSender<T>) -> Ask) -> Option<T> {
         let (send, answer) = sync_channel(1);
-        self.0.send(Message::Ask(question(send))).ok()?;
+        self.to.send(Message::Ask(question(send))).ok()?;
         answer.recv_timeout(PATIENCE).ok()
+    }
+
+    fn recorded(&self) -> Vec<Parcel> {
+        // Eine laufende Aufnahme wächst noch.
+        let rested = |path: &Path| path.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|ago| ago > REST));
+        let found = crate::favorites::recordings(&self.recordings).into_iter().filter(|path| rested(path));
+        found.filter_map(|path| Some(Parcel { name: path.file_name()?.to_str()?.into(), size: path.metadata().ok()?.len(), id: String::new(), entry: None })).collect()
     }
 }
 
@@ -71,8 +103,58 @@ impl Host for Bridge {
         self.ask(|send| Ask::Merge(theirs, first, send)).unwrap_or(Err(Refusal::Broken))
     }
 
+    fn choice(&self) -> Choice {
+        // Ohne Antwort geht die App gerade zu; dann reisen auch keine Dateien.
+        self.ask(Ask::Choice).unwrap_or_default()
+    }
+
+    fn agree(&self, theirs: Choice) -> bool {
+        self.ask(|send| Ask::Agree(theirs, send)).unwrap_or_default()
+    }
+
+    fn files(&self) -> Vec<Parcel> {
+        let mut all = self.recorded();
+        for one in self.ask(Ask::Downloads).unwrap_or_default() {
+            let Ok(about) = self.podcasts.join(&one.file).metadata() else { continue };
+            all.push(Parcel { name: String::new(), size: about.len(), id: one.id, entry: Some(one.entry) });
+        }
+        all
+    }
+
+    fn missing(&self, theirs: Vec<Parcel>) -> Vec<Parcel> {
+        let mine = self.files();
+        self.ask(|send| Ask::Missing(mine, theirs, send)).unwrap_or_default()
+    }
+
+    fn open(&self, parcel: &Parcel) -> Option<std::fs::File> {
+        let path = match &parcel.entry {
+            None => self.recordings.join(&parcel.name),
+            Some(entry) => self.podcasts.join(self.ask(Ask::Downloads)?.into_iter().find(|d| d.entry.url == entry.url)?.file),
+        };
+        std::fs::File::open(path).ok()
+    }
+
+    fn duet(&self, news: News) {
+        let _ = self.to.send(Message::Duet(news));
+    }
+
+    fn receive(&self, parcel: Parcel, part: &Path) {
+        let (folder, name) = match &parcel.entry {
+            None => (&self.recordings, parcel.name.clone()),
+            Some(entry) => (&self.podcasts, crate::shows::file(&entry.url)),
+        };
+        let to = folder.join(&name);
+        // Was hier schon so heisst, bleibt, wie es ist. Der Ordner der Musik liegt vielleicht auf einem anderen Laufwerk.
+        let done = to.exists() || std::fs::create_dir_all(folder).is_ok() && (std::fs::rename(part, &to).is_ok() || std::fs::copy(part, &to).is_ok());
+        if done {
+            let _ = self.to.send(Message::Ask(Ask::Got(parcel, name)));
+        } else {
+            tracing::error!("{}: nicht gespeichert", to.display());
+        }
+    }
+
     fn changed(&self, view: View) {
-        let _ = self.0.send(Message::Peers(view));
+        let _ = self.to.send(Message::Peers(view));
     }
 }
 
@@ -112,13 +194,32 @@ impl State {
                 let done = self.ledger.merge(theirs, first, self.clock.now);
                 if done.is_ok() {
                     self.noted = true;
-                    let shared = self.ledger.shared();
+                    let shared = self.ledger.shared(&self.library.shared());
                     if shared != self.library.shared() {
                         out = self.take_over(shared);
                         self.note();
                     }
                 }
                 let _ = to.try_send(done);
+            }
+            Ask::Choice(to) => drop(to.try_send(self.ledger.choice())),
+            Ask::Agree(theirs, to) => {
+                let _ = to.try_send(self.ledger.agree(theirs, self.clock.now));
+                self.noted = true;
+            }
+            Ask::Downloads(to) => drop(to.try_send(self.library.downloads.iter().filter(|d| d.done).cloned().collect())),
+            Ask::Missing(mine, theirs, to) => {
+                let _ = to.try_send(self.ledger.missing(&mine, theirs));
+                self.noted = true;
+            }
+            Ask::Got(parcel, file) => {
+                self.ledger.got(parcel.key());
+                self.noted = true;
+                let Some(entry) = parcel.entry else { return vec![Action::Recordings] };
+                if self.library.download(&parcel.id, &entry.url).is_none() {
+                    self.library.downloads.insert(0, Download { id: parcel.id, entry, file, done: true });
+                    self.changed = true;
+                }
             }
         }
         out
@@ -142,9 +243,46 @@ impl State {
         let new = view.devices.iter().find(|d| !known(&d.id)).map(|d| d.name.clone());
         self.peers = view;
         if let Some(name) = new.filter(|_| self.sheet == Some(Sheet::Connect)) {
-            self.sheet = None;
-            self.say(fill(self.texts.connected, &[&name]));
+            self.library.settings.pairing_offered = true;
+            self.changed = true;
+            self.sheet = Some(Sheet::Shared(Some(name)));
         }
+    }
+
+    /// Der Vorschlag kommt ein einziges Mal: beim zweiten Start, wenn noch nichts verbunden ist.
+    pub fn offer_pairing(&mut self) {
+        let settings = &self.library.settings;
+        if settings.onboarded && !settings.pairing_offered && self.peers.devices.is_empty() && self.sheet.is_none() {
+            self.sheet = Some(Sheet::Pair);
+            self.library.settings.pairing_offered = true;
+            self.changed = true;
+        }
+    }
+
+    pub fn choose_shared(&mut self, choice: Choice) -> Vec<Action> {
+        self.ledger.choose(choice, self.clock.now);
+        self.noted = true;
+        self.note();
+        vec![Action::Job(Job::Soon)]
+    }
+
+    /// Bestätigt die neue Verbindung und zeigt, was abgeglichen wird; `new` nennt das neue Gerät.
+    pub fn shared_sheet(&self, new: bool) -> Element<'_> {
+        let t = self.texts;
+        let now = self.ledger.choice();
+        let line = |label, on, change: fn(Choice, bool) -> Choice| item::builder(label).toggler(on, move |on| Message::Share(change(now, on)));
+        let list = section()
+            .add(line(t.sync_stations, now.stations, |c, on| Choice { stations: on, ..c }))
+            .add(line(t.sync_titles, now.titles, |c, on| Choice { titles: on, ..c }))
+            .add(line(t.sync_podcasts, now.podcasts, |c, on| Choice { podcasts: on, ..c }))
+            .add(item::builder(t.sync_files).description(t.sync_files_text).toggler(now.files, move |on| Message::Share(Choice { files: on, ..now })));
+        let intro = text::body(if new { t.connected_text } else { t.sync_what_text }).width(Length::Fill);
+        column::with_capacity(2).push(intro).push(list).spacing(theme::spacing().space_s).into()
+    }
+
+    pub fn pair_sheet(&self) -> Element<'_> {
+        let t = self.texts;
+        column::with_capacity(2).push(text::body(t.pair_phone_text)).push(text::caption(t.pair_hint)).spacing(theme::spacing().space_s).width(Length::Fill).into()
     }
 
     /// «Heute, 14:05».
@@ -174,6 +312,7 @@ impl State {
         for device in &self.peers.devices {
             let detail = match self.trouble() {
                 _ if self.peers.busy => t.syncing.into(),
+                _ if self.peers.trading => t.sync_trading.into(),
                 Some(trouble) => trouble.into(),
                 None if device.synced == 0 => t.synced_never.into(),
                 None => fill(t.synced, &[&self.moment(device.synced)]),
@@ -183,10 +322,13 @@ impl State {
             let part = tooltip(part, text::caption(t.part), tooltip::Position::Bottom);
             list = list.add(entry(icons::DEVICES, device.name.clone(), detail, part.into()).on_press(Message::Job(Job::Now)));
         }
-        let none = widget::space::horizontal().width(0).into();
+        let none = || widget::space::horizontal().width(0).into();
+        if !self.peers.devices.is_empty() {
+            list = list.add(entry(icons::CHECK, t.sync_what.into(), t.sync_what_text.into(), none()).on_press(Message::Open(Sheet::Shared(None))));
+        }
         // Ohne verbundenes Gerät steht sonst nirgends, weshalb die Verbindung nicht zustande kam.
         let hint = self.trouble().filter(|_| self.peers.devices.is_empty()).unwrap_or(t.devices_text);
-        list = list.add(entry(icons::ADD, t.connect.into(), hint.into(), none).on_press(Message::Open(Sheet::Connect)));
+        list = list.add(entry(icons::ADD, t.connect.into(), hint.into(), none()).on_press(Message::Open(Sheet::Connect)));
         if !self.peers.devices.is_empty() {
             let anywhere = item::builder(t.sync_anywhere).icon(glyph(icons::WIFI, 20)).description(t.sync_anywhere_text);
             list = list.add(anywhere.toggler(self.peers.anywhere, |on| Message::Job(Job::Reach(on))));

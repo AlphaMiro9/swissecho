@@ -50,9 +50,10 @@ impl Meter {
         Meter { pulse, analyzer: None, recent: VecDeque::new(), fresh: 0, due: Instant::now() }
     }
 
-    pub fn hear(&mut self, stereo: &[f32], rate: u32) {
+    /// `lead`: So viel später als sonst ist es zu hören.
+    pub fn hear(&mut self, stereo: &[f32], rate: u32, lead: Duration) {
         let now = Instant::now();
-        self.due = self.due.max(now);
+        self.due = self.due.max(now + lead);
         let wanted = self.pulse.0.lock().is_ok_and(|inner| inner.asked.is_some_and(|at| now - at < IDLE));
         if !wanted {
             self.due += Duration::from_secs_f64(stereo.len() as f64 / 2.0 / f64::from(rate));
@@ -90,10 +91,10 @@ mod tests {
         let pulse = Pulse::default();
         let mut meter = Meter::new(pulse.clone());
         let bass: Vec<f32> = (0..4800).flat_map(|i| [(i as f32 * 80.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.8; 2]).collect();
-        meter.hear(&bass, 48_000);
+        meter.hear(&bass, 48_000, Duration::ZERO);
         assert!(pulse.now().is_none(), "ohne Zuschauer wird nicht gerechnet");
         for part in bass.chunks(700) {
-            meter.hear(part, 48_000);
+            meter.hear(part, 48_000, Duration::ZERO);
         }
         // Noch liegt der Ton in der Ausgabe.
         assert!(pulse.now().is_none());

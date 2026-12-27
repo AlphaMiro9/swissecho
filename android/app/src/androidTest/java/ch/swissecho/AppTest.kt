@@ -50,7 +50,7 @@ class AppTest {
 
     @Before
     fun reset() {
-        rule.runOnUiThread { context.settings.onboarded = true }
+        rule.runOnUiThread { context.settings.onboarded = true; context.settings.pairingOffered = true }
         rule.waitForIdle()
     }
 

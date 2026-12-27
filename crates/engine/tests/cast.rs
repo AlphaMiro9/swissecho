@@ -182,7 +182,7 @@ fn setup(name: &str) -> Setup {
     let folder = std::env::temp_dir().join(format!("swissecho-cast-{}-{name}", std::process::id()));
     let (send, states) = channel();
     let places = Places { cache: folder.clone(), recordings: folder };
-    let engine = Engine::with(places, move |state| drop(send.send(state)), |_| Some(Box::new(Quiet)));
+    let engine = Engine::with(places, move |state| drop(send.send(state)), |_, _| Some(Box::new(Quiet)));
     Setup { engine, states }
 }
 

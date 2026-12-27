@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -88,6 +89,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -121,6 +124,7 @@ private val TABS = listOf(
 /** Die Einstellungen stehen nicht in der Leiste; das Zahnrad auf der Startseite öffnet sie. */
 private const val SETTINGS = 5
 private const val PODCASTS = 2
+private const val MAP = 3
 
 /** Hintergrund je Seite, in der Reihenfolge der Leiste. */
 private val SCENES = listOf(Scene.HOME, Scene.SEARCH, Scene.PODCASTS, Scene.MAP, Scene.FAVORITES, Scene.SETTINGS)
@@ -337,7 +341,7 @@ private fun Tabs(
                             0 -> HomeScreen(player, repository, settings, { genre = it; visit++; swiping = false; onTab(1) }, { onTab(SETTINGS) }, bottom, modifier)
                             1 -> DiscoverScreen(player, repository, settings, frame, genre, { genre = it }, typing, { typing = false }, bottom, modifier)
                             PODCASTS -> PodcastsScreen(player, repository, bottom, modifier)
-                            3 -> SwissMap(
+                            MAP -> SwissMap(
                                 repository.all, player.station?.id, frame,
                                 onPick = { player.play(it) },
                                 search = { repository.search(it, null, null, null) },
@@ -356,13 +360,25 @@ private fun Tabs(
                         scaleY = scaleX
                         alpha = 1f - 0.3f * shrink
                     },
-                    enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                    enter = fadeIn(tween(TURN)) + scaleIn(tween(TURN), initialScale = 0.94f),
                 ) { shown ->
-                    if (shown) page(SETTINGS) else HorizontalPager(pager, Modifier.fillMaxSize().testTag("tabs")) { page(it) }
+                    val touch = LocalViewConfiguration.current
+                    // Auf der Karte wischt man oft nur ein wenig oder setzt den zweiten Finger später auf; das ist noch kein Seitenwechsel.
+                    val firm = remember(touch) { FirmTouch(touch) }
+                    if (shown) page(SETTINGS) else CompositionLocalProvider(LocalViewConfiguration provides if (pager.settledPage == MAP) firm else touch) {
+                        HorizontalPager(pager, Modifier.fillMaxSize().testTag("tabs")) {
+                            CompositionLocalProvider(LocalViewConfiguration provides touch) { page(it) }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** Verlangt einen deutlich längeren Weg, bevor ein Wischen beginnt. */
+private class FirmTouch(usual: ViewConfiguration) : ViewConfiguration by usual {
+    override val touchSlop = usual.touchSlop * 4
 }
 
 /** Schwebende Leiste: Der gewählte Eintrag dehnt sich federnd zum Schild mit Namen. */

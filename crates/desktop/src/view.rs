@@ -4,16 +4,17 @@ use std::borrow::Cow;
 use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::widget::scrollable;
 use cosmic::iced::widget::scrollable::{Direction, Scrollbar};
-use cosmic::iced::{Alignment, Color, ContentFit, Length, Size, border};
+use cosmic::iced::{Alignment, Color, ContentFit, Length, Radians, Rotation, Size, border};
 use cosmic::widget::{self, button, column, container, icon, mouse_area, row, text};
 use cosmic::{Apply, theme};
 use swissecho_core::station::initials;
 use swissecho_core::{Region, Station};
 use swissecho_engine::Phase;
 
+use crate::finger::{across, hold, swipe_up};
 use crate::presence::Press;
 use crate::shows::Pod;
-use crate::state::{Message, Row, Sheet, State, Tab};
+use crate::state::{Change, Message, Row, Sheet, State, Tab};
 use crate::texts::fill;
 
 pub type Element<'a> = cosmic::Element<'a, Message>;
@@ -29,6 +30,8 @@ pub const NARROW: f32 = 648.0;
 pub const WIDE: f32 = 1100.0;
 const PANEL: f32 = 360.0;
 const SIDE: f32 = 168.0;
+/// Eingeklappt zeigt die Navigation nur ihre Zeichen.
+const SLIM: f32 = 64.0;
 pub const BAR: f32 = 72.0;
 pub const LOGO: f32 = 48.0;
 /// Zwei Zeilen Lauftext.
@@ -97,7 +100,7 @@ pub fn page<'a>(content: impl Into<Element<'a>>) -> Element<'a> {
 
 /// Eine Reihe, die sich waagrecht schieben lässt.
 pub fn strip<'a>(content: impl Into<Element<'a>>) -> Element<'a> {
-    scrollable(content.into()).direction(Direction::Horizontal(Scrollbar::hidden())).width(Length::Fill).into()
+    across(scrollable(content.into()).direction(Direction::Horizontal(Scrollbar::hidden())).width(Length::Fill))
 }
 
 impl State {
@@ -145,15 +148,17 @@ impl State {
     }
 
     fn layout<'a>(&'a self, size: Size, field: Element<'a>) -> Element<'a> {
-        if size.width >= WIDE {
-            let panel = container(self.player(Size::new(PANEL, size.height), false)).width(PANEL).height(Length::Fill).class(theme::Container::Primary);
+        if size.width >= WIDE && !self.settings().panel_folded {
+            let fold = self.fold(false, -std::f32::consts::FRAC_PI_2, [self.texts.panel_hide; 2], Change::PanelFolded).apply(container).padding(theme::spacing().space_xxs);
+            let panel = cosmic::iced::widget::stack![self.player(Size::new(PANEL, size.height), false), fold];
+            let panel = container(panel).width(PANEL).height(Length::Fill).class(theme::Container::Primary);
             return row::with_capacity(3).push(self.rail()).push(container(self.current(field)).width(Length::Fill)).push(panel).into();
         }
         if self.open && (self.clip.is_some() || self.now.station.is_some()) {
             return self.player(size, true);
         }
         let page = container(self.current(field)).height(Length::Fill).width(Length::Fill);
-        let bar = (self.clip.is_some() || self.shown().is_some()).then(|| self.bar());
+        let bar = (self.clip.is_some() || self.shown().is_some()).then(|| self.bar(size.width >= WIDE));
         if size.width < NARROW {
             return column::with_capacity(3).push(page).push_maybe(bar).push(self.tabs()).into();
         }
@@ -184,19 +189,26 @@ impl State {
     }
 
     fn rail(&self) -> Element<'_> {
+        let t = self.texts;
         let space = theme::spacing();
+        let slim = self.settings().rail_folded;
         let entry = |(tab, symbol, label): (Tab, &'static [u8], &'static str)| {
-            let content = row::with_capacity(2).push(glyph(symbol, 20)).push(single(text::body(label))).spacing(space.space_xs).align_y(Alignment::Center);
-            button::custom(content.apply(container).center_y(Length::Fill))
+            let name = (!slim).then(|| single(text::body(label)));
+            let content = row::with_capacity(2).push(glyph(symbol, 20)).push_maybe(name).spacing(space.space_xs).align_y(Alignment::Center);
+            let content = container(content).center_y(Length::Fill).width(Length::Fill).align_x(if slim { Alignment::Center } else { Alignment::Start });
+            let entry = button::custom(content)
                 .class(theme::Button::ListItem(theme::active().cosmic().corner_radii.radius_s))
                 .selected(self.tab == tab)
                 .name(label)
-                .padding([0, space.space_s])
-                .height(44)
+                .padding(if slim { [0, 0] } else { [0, space.space_s] })
+                .height(48)
                 .width(Length::Fill)
-                .on_press(Message::Go(tab))
+                .on_press(Message::Go(tab));
+            // Ohne Schrift sagt ein Hinweis, wohin es geht.
+            if slim { Element::from(widget::tooltip(entry, text::caption(label), widget::tooltip::Position::Right)) } else { entry.into() }
         };
-        let mut list = column::with_capacity(7).spacing(space.space_xxxs);
+        let mut list = column::with_capacity(8).spacing(space.space_xxxs);
+        list = list.push(self.fold(slim, std::f32::consts::FRAC_PI_2, [t.rail_show, t.rail_hide], Change::RailFolded));
         for place in self.places() {
             list = list.push(entry(place));
         }
@@ -204,9 +216,18 @@ impl State {
             .push(entry((Tab::Settings, icons::SETTINGS, self.texts.settings)))
             .apply(container)
             .padding(space.space_xxs)
-            .width(SIDE)
+            .width(if slim { SLIM } else { SIDE })
             .height(Length::Fill)
             .into()
+    }
+
+    /// Pfeil zum Ein- und Ausklappen einer Leiste. `turn`: wohin er ausgeklappt zeigt.
+    fn fold(&self, folded: bool, turn: f32, [show, hide]: [&'static str; 2], change: fn(bool) -> Change) -> Element<'_> {
+        let label = if folded { show } else { hide };
+        let turn = if folded { turn + std::f32::consts::PI } else { turn };
+        let arrow = icon::icon(sign(icons::EXPAND)).size(20).rotation(Rotation::from(Radians(turn)));
+        let press = button::custom(container(arrow).center(Length::Fill)).class(theme::Button::Icon).name(label).padding(0).width(48).height(40).on_press(Message::Set(change(!folded)));
+        widget::tooltip(press, text::caption(label), widget::tooltip::Position::Bottom).into()
     }
 
     fn tabs(&self) -> Element<'_> {
@@ -257,14 +278,15 @@ impl State {
         }
     }
 
-    /// Ein Klick spielt, ein Rechtsklick zeigt, was sonst noch geht.
+    /// Ein Klick spielt, ein Rechtsklick oder langes Drücken zeigt, was sonst noch geht.
     pub fn choice<'a>(&self, station: &'a Station, row: Row, content: impl Into<Element<'a>>, shape: impl Fn(button::Button<'a, Message>) -> button::Button<'a, Message>) -> Element<'a> {
         let press = button::custom(content)
             .class(theme::Button::ListItem(theme::active().cosmic().corner_radii.radius_s))
             .selected(self.is_playing(station))
             .name(&station.name)
             .on_press(Message::Play(station.id.clone()));
-        mouse_area(shape(press)).on_right_press(Message::Open(Sheet::Station(station.id.clone(), row))).into()
+        let more = Message::Open(Sheet::Station(station.id.clone(), row));
+        hold(mouse_area(shape(press)).on_right_press(more.clone()), more)
     }
 
     /// Das Logo trägt, der Name steht darunter.
@@ -371,8 +393,10 @@ impl State {
         container(content).padding(space.space_s).width(Length::Fill).max_width(440).class(theme::Container::Dialog(true)).apply(container).center_x(Length::Fill).padding(space.space_s).into()
     }
 
-    /// Leiste unten; ein Klick darauf öffnet den grossen Player.
-    fn bar(&self) -> Element<'_> {
+    /// Leiste unten; ein Klick darauf öffnet den grossen Player. `wide`: Er war am Rand eingeklappt und kommt dorthin zurück.
+    fn bar(&self, wide: bool) -> Element<'_> {
+        let open = if wide { Message::Set(Change::PanelFolded(false)) } else { Message::Player(true) };
+        let press = open.clone();
         let space = theme::spacing();
         let bar = widget::responsive(move |size| {
             let name = self.title();
@@ -387,7 +411,7 @@ impl State {
                 .name(name)
                 .padding(0)
                 .width(Length::Fill)
-                .on_press(Message::Player(true));
+                .on_press(press.clone());
             row::with_capacity(3)
                 .push(open)
                 .push_maybe((size.width >= NARROW - SIDE).then(|| self.volume(false)))
@@ -398,7 +422,7 @@ impl State {
                 .center_y(Length::Fill)
                 .into()
         });
-        container(bar).padding([0, space.space_s]).height(BAR).class(theme::Container::Primary).into()
+        swipe_up(container(bar).padding([0, space.space_s]).height(BAR).class(theme::Container::Primary), open)
     }
 
     /// Name des Senders oder Titel der Folge im Player.

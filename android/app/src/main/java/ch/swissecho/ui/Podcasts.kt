@@ -14,6 +14,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -140,7 +141,7 @@ private const val INBOX = "posteingang"
 /** Lässt ein Titelbild von der Reihe auf die Seite des Podcasts fliegen. */
 private class Covers(val shared: SharedTransitionScope, val visible: AnimatedVisibilityScope) {
     @Composable
-    fun modifier(key: String): Modifier = with(shared) { Modifier.sharedElement(rememberSharedContentState(key), visible) }
+    fun modifier(key: String): Modifier = with(shared) { Modifier.sharedElement(rememberSharedContentState(key), visible, boundsTransform = { _, _ -> tween(TURN) }) }
 }
 
 @Composable
@@ -175,12 +176,15 @@ fun PodcastsScreen(player: PlayerViewModel, repository: Repository, bottom: Dp, 
     }
 }
 
-/** Erst null, dann die Rangliste; false, wenn sie nicht zu holen ist. */
+/**
+ * Die Rangliste; true, wenn sie nicht zu holen ist. Was schon im Speicher liegt, steht vom ersten Bild an da, sonst zeigte
+ * jede Rückkehr zuerst leere Reihen.
+ */
 @Composable
 private fun rememberChart(topic: Topic, attempt: Int): Pair<Boolean, List<Show>> {
     val context = LocalContext.current
-    val chart by produceState(false to emptyList<Show>(), topic, attempt) {
-        value = false to value.second
+    val chart by produceState(false to Podcasts.known(topic).orEmpty(), topic, attempt) {
+        value = false to (Podcasts.known(topic) ?: value.second)
         val found = Podcasts.chart(context, topic)
         value = (found == null) to found.orEmpty()
     }
@@ -207,10 +211,10 @@ private fun Overview(
     val downloads = context.downloads
     fun play(s: Started) = player.playClip(s.url, s.title, s.show, s.image, s.duration, s.showId)
     // Nur aus Ranglisten, die ohnehin schon geladen sind.
-    val similar by produceState(emptyList<Show>(), repository.podcasts, context.learning.revision, top) {
+    val similar by produceState(Podcasts.similar, repository.podcasts, context.learning.revision, top) {
         val charts = if (context.settings.personal) Podcasts.loaded(context) else emptyList()
         val byId = charts.flatten().associateBy { it.id }
-        value = context.learning.taste.similar(charts.map { c -> c.map { it.id } }, repository.podcasts.map { it.id }, 12u, moment().day).mapNotNull(byId::get)
+        value = context.learning.taste.similar(charts.map { c -> c.map { it.id } }, repository.podcasts.map { it.id }, 12u, moment().day).mapNotNull(byId::get).also { Podcasts.similar = it }
     }
     fun LazyListScope.saved() {
         if (downloads.all.isEmpty()) return
@@ -429,7 +433,9 @@ private fun SearchPage(covers: Covers, bottom: Dp, back: () -> Unit, onShow: (Sh
         arrived = true
     }
     // false: Netz weg. Gesucht wird erst, wenn das Tippen kurz ruht.
-    val found by produceState<Pair<Boolean, List<Show>?>>(true to null, query) {
+    val found by produceState<Pair<Boolean, List<Show>?>>(true to Podcasts.searched(query), query) {
+        // Wer zurückkommt, findet seine Treffer noch vor.
+        if (value.second != null && Podcasts.searched(query) == value.second) return@produceState
         if (query.trim().length < 2) {
             value = true to null
             return@produceState
@@ -622,7 +628,7 @@ private fun EpisodeRow(
 @Composable
 private fun rememberInbox(repository: Repository, attempt: Int): Pair<Boolean, List<Pair<Show, Episode>>?> {
     val context = LocalContext.current
-    val found by produceState<Pair<Boolean, List<Pair<Show, Episode>>?>>(false to null, repository.podcasts, attempt) {
+    val found by produceState<Pair<Boolean, List<Pair<Show, Episode>>?>>(Podcasts.collected(repository.podcasts).let { (it != null) to it }, repository.podcasts, attempt) {
         // "Nur über WLAN" gilt auch hier.
         value = true to if (context.settings.wifiOnly && context.metered) null else Podcasts.inbox(repository.podcasts).also {
             // Was hier steht, muss später keine Meldung mehr ankündigen.

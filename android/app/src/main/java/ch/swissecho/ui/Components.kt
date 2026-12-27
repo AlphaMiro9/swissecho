@@ -3,6 +3,7 @@ package ch.swissecho.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,8 +33,11 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +61,8 @@ import ch.swissecho.downloads
 import ch.swissecho.visuals.StationArt
 import coil3.compose.AsyncImage
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.swissecho.Region
 import uniffi.swissecho.Station
 
@@ -87,7 +93,7 @@ val LocalFlight = compositionLocalOf<Flight?> { null }
 @Composable
 fun Modifier.sharedArt(): Modifier {
     val flight = LocalFlight.current ?: return this
-    return with(flight.shared) { sharedElement(rememberSharedContentState("art"), flight.visible) }
+    return with(flight.shared) { sharedElement(rememberSharedContentState("art"), flight.visible, boundsTransform = { _, _ -> tween(TURN) }) }
 }
 
 /** Verbundene Auswahlknöpfe; die gewählten ändern ihre Form. */
@@ -197,12 +203,31 @@ fun RemoveMenu(open: Boolean, label: String, close: () -> Unit, onRemove: () -> 
     }
 }
 
-/** Bild einer Folge; Aufnahmen haben keines und zeigen eine Note. */
+/** So lange wartet ein Bild nach jedem Fehlschlag; danach erst wieder, wenn es neu ins Bild kommt. */
+private val RETRY = longArrayOf(2_000, 8_000, 30_000, 120_000)
+
+/**
+ * Bild eines Podcasts oder einer Folge; ohne eines, etwa bei Aufnahmen, steht ein Mikrofon da. In einem Funkloch gescheiterte
+ * Bilder holt es nach, sonst blieben sie leer, bis man die Seite verlässt.
+ */
 @Composable
 fun ClipArt(image: String, modifier: Modifier = Modifier) {
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_mic), null, Modifier.fillMaxSize(0.45f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        if (image.isNotEmpty()) AsyncImage(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        var attempt by remember(image) { mutableIntStateOf(0) }
+        // Erst nach einem Fehlschlag: Beim Laden blitzte das Mikrofon sonst vor jedem Bild auf.
+        var missing by remember(image) { mutableStateOf(image.isEmpty()) }
+        if (missing) Icon(painterResource(R.drawable.ic_mic), null, Modifier.fillMaxSize(0.45f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        if (image.isNotEmpty()) key(image, attempt) {
+            val scope = rememberCoroutineScope()
+            AsyncImage(
+                image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = { missing = false },
+                onError = {
+                    missing = true
+                    RETRY.getOrNull(attempt)?.let { wait -> scope.launch { delay(wait); attempt++ } }
+                },
+            )
+        }
     }
 }
 

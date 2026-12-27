@@ -7,6 +7,7 @@ use cosmic::iced::widget::canvas::{Action, Event, Frame, Geometry, Path, Program
 use cosmic::iced::{Color, Point, Rectangle, mouse, window};
 use swissecho_engine::Pulse;
 
+use crate::logos::in_tone;
 use crate::state::Message;
 
 /// Dreissig Bilder je Sekunde wirken flüssig und lassen den Rechner kühl.
@@ -17,11 +18,19 @@ const WAVE_SECONDS: f32 = 1.9;
 /// Zahl der Blütenblätter und wie tief sie eingeschnitten sind.
 const FLOWERS: [(f32, f32); 6] = [(8.0, 0.075), (9.0, 0.07), (10.0, 0.06), (7.0, 0.08), (12.0, 0.05), (6.0, 0.085)];
 
+/// So weit reicht die äusserste Welle, in Anteilen der Seite ab der Mitte. Die Leinwand muss sie ganz fassen,
+/// denn anders als auf Android schneidet sie am Rand ab.
+pub const REACH: f32 = (0.36 + 0.10 + 0.12) * (1.0 + 0.085);
+
 pub struct Ring<'a> {
     pub station: &'a str,
     pub playing: bool,
     pub pulse: Pulse,
     pub calm: bool,
+    /// Seite der Blüte. Die Leinwand ist grösser.
+    pub side: f32,
+    /// Farbe des Bildes in der Mitte.
+    pub accent: Option<Color>,
 }
 
 /// Macht aus einem Pegel einen sichtbaren Ausschlag von 0 bis 1. Radiomusik ist stark verdichtet und schwankt kaum;
@@ -64,6 +73,9 @@ pub struct Bloom {
     from: (f32, f32),
     to: (f32, f32),
     blend: f32,
+    /// Farbe des vorigen und des jetzigen Bildes und wie weit der Wechsel ist.
+    tint: [Option<Color>; 2],
+    tinted: f32,
 }
 
 impl Default for Bloom {
@@ -79,6 +91,8 @@ impl Default for Bloom {
             from: (0.0, 0.0),
             to: (0.0, 0.0),
             blend: 1.0,
+            tint: [None; 2],
+            tinted: 1.0,
         }
     }
 }
@@ -93,15 +107,22 @@ impl Bloom {
     fn step(&mut self, ring: &Ring, now: Instant) {
         let dt = self.last.replace(now).map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
         let target = flower(ring.station);
+        let fresh = self.to.0 == 0.0;
         if target != self.to {
-            self.from = if self.to.0 == 0.0 { target } else { self.to };
+            self.from = if fresh { target } else { self.to };
             self.to = target;
             self.blend = 0.0;
         }
         self.blend = (self.blend + dt / 0.5).min(1.0);
+        if ring.accent != self.tint[1] {
+            // Die erste Blüte steht gleich in ihrer Farbe da.
+            self.tint = if fresh { [ring.accent; 2] } else { [self.tint[1], ring.accent] };
+            self.tinted = if fresh { 1.0 } else { 0.0 };
+        }
+        self.tinted = (self.tinted + dt / 0.7).min(1.0);
         self.alive = (self.alive + if ring.playing { dt } else { -dt } / 0.9).clamp(0.0, 1.0);
         if ring.calm {
-            self.blend = 1.0;
+            (self.blend, self.tinted) = (1.0, 1.0);
             self.alive = 0.0;
             return;
         }
@@ -137,6 +158,16 @@ impl Bloom {
     }
 }
 
+impl Ring<'_> {
+    /// Aussen, Mitte, innen: der Farbton des Bildes in der Helligkeit der Systemfarben.
+    fn tones(theme: &cosmic::Theme, tint: Option<Color>) -> [Color; 3] {
+        let colours = theme.cosmic();
+        let accent = Color::from(colours.accent.base);
+        let ground = Color::from(colours.primary(false).base);
+        [mix(ground, accent, 0.28), mix(ground, accent, 0.58), accent].map(|tone| tint.map_or(tone, |tint| in_tone(tone, tint)))
+    }
+}
+
 fn mix(a: Color, b: Color, part: f32) -> Color {
     let one = |a: f32, b: f32| a + (b - a) * part;
     Color::from_rgb(one(a.r, b.r), one(a.g, b.g), one(a.b, b.b))
@@ -148,7 +179,7 @@ impl Program<Message, cosmic::Theme, cosmic::Renderer> for Ring<'_> {
     fn update(&self, bloom: &mut Bloom, event: &Event, _: Rectangle, _: mouse::Cursor) -> Option<Action<Message>> {
         let Event::Window(window::Event::RedrawRequested(now)) = event else { return None };
         bloom.step(self, *now);
-        let moving = !self.calm && (self.playing || bloom.alive > 0.0) || bloom.blend < 1.0;
+        let moving = !self.calm && (self.playing || bloom.alive > 0.0) || bloom.blend < 1.0 || bloom.tinted < 1.0;
         if !moving {
             bloom.last = None;
         }
@@ -157,12 +188,10 @@ impl Program<Message, cosmic::Theme, cosmic::Renderer> for Ring<'_> {
 
     fn draw(&self, bloom: &Bloom, renderer: &cosmic::Renderer, theme: &cosmic::Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let side = frame.width().min(frame.height());
-        let centre = frame.center();
-        let colours = theme.cosmic();
-        let accent = Color::from(colours.accent.base);
-        let ground = Color::from(colours.primary(false).base);
-        let (outer, middle, inner) = (mix(ground, accent, 0.28), mix(ground, accent, 0.58), accent);
+        let side = self.side;
+        let centre = Point::new(frame.width() / 2.0, side * REACH);
+        let [was, is] = bloom.tint.map(|tint| Self::tones(theme, tint));
+        let [outer, middle, inner] = [0, 1, 2].map(|i| mix(was[i], is[i], bloom.tinted));
         let time = bloom.time;
         for (i, (born, power)) in bloom.waves.iter().enumerate() {
             let now = (time - born) / WAVE_SECONDS;
@@ -200,9 +229,29 @@ mod tests {
     }
 
     #[test]
+    fn no_wave_leaves_the_canvas() {
+        let deepest = FLOWERS.iter().map(|(_, depth)| depth).fold(0f32, |a, b| a.max(*b));
+        assert!(REACH >= (0.36 + 0.10 + 0.12) * (1.0 + deepest));
+        // Auch die äusserste Lage bleibt beim lautesten Bass darin.
+        assert!(REACH >= (0.365 + 0.058) * (1.0 + 1.6 * deepest));
+    }
+
+    #[test]
+    fn the_first_flower_has_its_colour_at_once_and_the_next_fades() {
+        let mut bloom = Bloom::default();
+        let ring = |accent| Ring { station: "a", playing: true, pulse: Pulse::default(), calm: false, side: 200.0, accent: Some(accent) };
+        let now = Instant::now();
+        let (red, blue) = (Color::from_rgb(1.0, 0.0, 0.0), Color::from_rgb(0.0, 0.0, 1.0));
+        bloom.step(&ring(red), now);
+        assert_eq!(([Some(red); 2], 1.0), (bloom.tint, bloom.tinted));
+        bloom.step(&ring(blue), now + Duration::from_millis(33));
+        assert!(bloom.tint == [Some(red), Some(blue)] && bloom.tinted < 0.1);
+    }
+
+    #[test]
     fn reduced_motion_stands_still() {
         let mut bloom = Bloom::default();
-        let ring = Ring { station: "srf-1", playing: true, pulse: Pulse::default(), calm: true };
+        let ring = Ring { station: "srf-1", playing: true, pulse: Pulse::default(), calm: true, side: 200.0, accent: None };
         let now = Instant::now();
         bloom.step(&ring, now);
         bloom.step(&ring, now + Duration::from_secs(1));

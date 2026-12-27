@@ -2,7 +2,6 @@ package ch.swissecho
 
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import ch.swissecho.ui.LiveBar
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -271,6 +271,33 @@ class FlowTest {
         rule.runOnUiThread { r.clearOwn() }
     }
 
+    /** Auf der Karte rührt ein kurzer Weg die Seite noch nicht, auf den anderen Seiten schon; ein langer wechselt überall. */
+    @Test
+    fun mapKeepsShortSwipes() {
+        val tabs = rule.onNodeWithTag("tabs")
+        fun at() = tabs.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        /** Wie weit sich die Seiten verschieben, solange der Finger noch liegt. */
+        fun nudged(tab: Int): Float {
+            rule.onNodeWithContentDescription(text(tab)).performClick()
+            rule.waitForIdle()
+            val before = at()
+            tabs.performTouchInput { down(center); repeat(5) { moveBy(Offset(-10.dp.toPx(), 0f)) } }
+            val moved = at() - before
+            tabs.performTouchInput { cancel() }
+            rule.waitForIdle()
+            return moved
+        }
+        assertTrue(nudged(R.string.podcasts_tab) > 0f)
+        assertEquals(0f, nudged(R.string.map), 0.5f)
+        val map = at()
+        tabs.performTouchInput { swipe(center, center - Offset(width * 0.7f, 0f)) }
+        rule.waitForIdle()
+        assertTrue(at() > map)
+        tabs.performTouchInput { swipe(center, center + Offset(width * 0.7f, 0f)) }
+        rule.waitForIdle()
+        assertEquals(map, at(), 0.5f)
+    }
+
     /** Die Zurück-Geste zeigt schon beim Wischen, wohin sie führt; abgebrochen bleibt alles, wie es war. */
     private fun backPreviews(leaving: SemanticsMatcher, coming: SemanticsMatcher) {
         fun shown(what: SemanticsMatcher) = rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
@@ -298,6 +325,50 @@ class FlowTest {
         rule.waitUntil(5000) { rule.onAllNodesWithTag("podcasts").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription(text(R.string.podcasts_search)).performClick()
         backPreviews(hasSetTextAction(), hasTestTag("podcasts"))
+    }
+
+    /**
+     * Unter der Zurück-Geste steht die vorige Seite vom ersten Bild an fertig da, mit ihren Reihen statt Platzhaltern,
+     * und die offene folgt dem Finger, statt vorauszueilen.
+     */
+    @Test
+    fun backGestureFindsThePodcastsAsTheyWere() {
+        val topic = Topic.entries.first { it.ranked && it != Topic.TOP }
+        val charts = listOf(Topic.TOP, topic).map { java.io.File(context.cacheDir, "podcasts-${it.key}.json") }
+        charts.forEachIndexed { i, file ->
+            val entries = (1..15).joinToString(",") { """{"id":{"attributes":{"im:id":"9$i$it"}},"im:name":{"label":"Reihe $i Platz $it"},"im:artist":{"label":"Test"}}""" }
+            file.writeText("""{"feed":{"entry":[$entries]}}""")
+        }
+        val cover = hasText("Reihe 1 Platz 2", substring = true)
+        fun shown(what: SemanticsMatcher) = rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+        fun back(action: androidx.activity.OnBackPressedDispatcher.() -> Unit) = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.action() }
+        try {
+            rule.onNodeWithContentDescription(text(R.string.podcasts_tab)).performClick()
+            rule.waitUntil(5000) { shown(hasTestTag("podcasts")) }
+            rule.onNodeWithTag("podcasts").performScrollToNode(hasText(text(topic.label)))
+            rule.waitUntil(5000) { shown(cover) }
+            rule.onAllNodes(cover).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+            rule.waitUntil(5000) { shown(hasTestTag("folgen")) && !shown(hasTestTag("podcasts")) }
+            rule.mainClock.autoAdvance = false
+            back { dispatchOnBackStarted(BackEventCompat(0f, 500f, 0f, BackEventCompat.EDGE_LEFT)) }
+            val page = rule.onNodeWithTag("folgen")
+            val width = page.fetchSemanticsNode().boundsInRoot.width
+            var last = 0f
+            for (step in 1..10) {
+                back { dispatchOnBackProgressed(BackEventCompat(40f * step, 500f, step / 10f, BackEventCompat.EDGE_LEFT)) }
+                repeat(3) { rule.mainClock.advanceTimeByFrame() }
+                assertTrue("Schritt $step: Die Reihen fehlen", shown(cover))
+                val at = page.fetchSemanticsNode().positionInRoot.x / width
+                assertTrue("Schritt $step: von $last nach $at", at >= last - 0.001f && at - last < 0.2f && at < 0.9f)
+                last = at
+            }
+            assertTrue("$last", last > 0.3f)
+            rule.mainClock.autoAdvance = true
+            back { onBackPressed() }
+            rule.waitUntil(5000) { !shown(hasTestTag("folgen")) && shown(cover) }
+        } finally {
+            charts.forEach { it.delete() }
+        }
     }
 
     /** Geladene Folgen stehen auch bei den Favoriten und verschwinden dort mit dem Löschen. */

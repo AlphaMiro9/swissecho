@@ -87,6 +87,17 @@ object Podcasts {
     private val memory = ConcurrentHashMap<Topic, List<Show>>()
     private val feeds = ConcurrentHashMap<String, String>()
 
+    /** Was die Seite zuletzt zeigte. Beim Zurückwischen muss sie sofort wieder ganz dastehen. */
+    var similar: List<Show> = emptyList()
+    private var searched: Pair<String, List<Show>>? = null
+    private var inbox: Pair<List<Show>, List<Pair<Show, Episode>>>? = null
+
+    fun known(topic: Topic): List<Show>? = memory[topic]
+
+    fun searched(text: String): List<Show>? = searched?.takeIf { it.first == text.trim() }?.second
+
+    fun collected(shows: List<Show>): List<Pair<Show, Episode>>? = inbox?.takeIf { it.first == shows }?.second
+
     private var store: SharedPreferences? = null
 
     /** Einmal nachgeschlagene Adressen bleiben gemerkt; so erfährt Apple nicht bei jedem Öffnen davon. */
@@ -126,7 +137,7 @@ object Podcasts {
         val found = shows.map { show -> async { Programme.episodes(show, LATEST)?.map { show to it } } }.awaitAll()
         if (found.all { it == null }) null
         else found.filterNotNull().flatten().filter { it.second.time > since }.distinctBy { it.second.key }.sortedByDescending { it.second.time }
-    }
+    }?.also { inbox = shows to it }
 
     /** Die Rangliste oder null, wenn weder Netz noch frühere Kopie da ist. */
     suspend fun chart(context: Context, topic: Topic): List<Show>? {
@@ -167,7 +178,7 @@ object Podcasts {
 
     suspend fun search(text: String): List<Show>? = Programme.attempt {
         shows(results(Programme.text(found(text))))
-    }
+    }?.also { searched = text.trim() to it }
 
     private fun found(text: String) =
         "https://itunes.apple.com/search?media=podcast&country=ch&limit=$COUNT&term=${URLEncoder.encode(text.trim(), "UTF-8")}"

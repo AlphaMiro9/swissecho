@@ -67,6 +67,9 @@ pub struct Settings {
     /// Senderwahl und weitere Folgen im Player weggeklappt.
     pub dial_folded: bool,
     pub episodes_folded: bool,
+    /// Am Computer: Navigation links und Player rechts eingeklappt.
+    pub rail_folded: bool,
+    pub panel_folded: bool,
     pub volume: f32,
     /// Tempo der Podcasts in Prozent.
     pub speed: u16,
@@ -99,6 +102,8 @@ impl Default for Settings {
             tiles: true,
             dial_folded: false,
             episodes_folded: false,
+            rail_folded: false,
+            panel_folded: false,
             volume: 1.0,
             speed: 100,
             alarm: false,

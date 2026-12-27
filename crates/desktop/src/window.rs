@@ -76,6 +76,9 @@ pub enum Message {
     Shut(window::Id),
     Key(Key, keyboard::Modifiers),
     Leave,
+    /// Die Verbindung des Fensters zu Wayland.
+    #[cfg(target_os = "linux")]
+    Display(usize),
 }
 
 struct Window {
@@ -100,6 +103,9 @@ struct Window {
     /// Das Fenster ist zu, die App spielt weiter.
     hidden: bool,
     size: Size,
+    /// Gesten auf dem Touchpad; nur unter Wayland.
+    #[cfg(target_os = "linux")]
+    pinch: Option<platform::Pinch>,
 }
 
 /// Zeit in diesem Moment. Netz und Bewegung fragt erst [`beats`], sonst wartete der Start auf ein träges System.
@@ -219,7 +225,7 @@ impl Window {
             Action::Raise(token) => self.raise(token),
             Action::Quit => {
                 self.save();
-                cosmic::iced::exit()
+                self.leave()
             }
             Action::Delete(path) => {
                 if let Err(e) = std::fs::remove_file(&path) {
@@ -318,6 +324,13 @@ impl Window {
         Task::batch([open.discard(), self.set_window_title("SwissEcho".into(), id)])
     }
 
+    /// Beendet das Programm. Vorher lässt die Geste das Fenster los, sonst hörte sie auf einer geschlossenen Verbindung zu.
+    fn leave(&mut self) -> Task<Message> {
+        #[cfg(target_os = "linux")]
+        drop(self.pinch.take());
+        cosmic::iced::exit()
+    }
+
     /// Spielt noch etwas oder ist ein Wecker gestellt, schliesst nur das Fenster.
     fn shut(&mut self) -> Task<Message> {
         self.save();
@@ -329,7 +342,7 @@ impl Window {
                 self.look_around();
                 window::close(id)
             }
-            _ => cosmic::iced::exit(),
+            _ => self.leave(),
         }
     }
 
@@ -470,6 +483,8 @@ impl Application for Window {
         state.meet(peers.view());
         let mut window = Window {
             core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, peers, held: false, face, hidden: false, size: SIZE,
+            #[cfg(target_os = "linux")]
+            pinch: None,
         };
         let mut tasks: Vec<Task<Message>> = vec![
             cosmic::task::stream(changes(states)).map(|now| Message::State(state::Message::Now(Box::new(now))).into()),
@@ -481,6 +496,8 @@ impl Application for Window {
         tasks.extend(window.state.begin().into_iter().map(|action| window.act(action)).collect::<Vec<_>>());
         if let Some(id) = window.core.main_window_id() {
             tasks.push(window.set_window_title("SwissEcho".into(), id));
+            #[cfg(target_os = "linux")]
+            tasks.push(cosmic::iced::window::run(id, platform::display).and_then(|display| cosmic::Task::done(Message::Display(display).into())));
         }
         window.set_header_title("SwissEcho".into());
         (window, Task::batch(tasks))
@@ -512,7 +529,7 @@ impl Application for Window {
                     }
                     // Ohne Fenster und ohne Aufgabe hat die App nichts mehr zu tun.
                     if self.hidden && !self.state.stays() {
-                        return cosmic::iced::exit();
+                        return self.leave();
                     }
                 }
                 task
@@ -525,6 +542,12 @@ impl Application for Window {
             Message::Shut(id) if self.core.main_window_is(id) => self.shut(),
             Message::Shut(_) => Task::none(),
             Message::Leave => self.shut(),
+            #[cfg(target_os = "linux")]
+            Message::Display(display) => {
+                let tell = self.found.clone();
+                self.pinch = platform::Pinch::start(display, move |by| drop(tell.send(state::Message::Pinch(by))));
+                Task::none()
+            }
         }
     }
 

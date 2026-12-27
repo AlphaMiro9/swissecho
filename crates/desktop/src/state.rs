@@ -133,6 +133,9 @@ pub enum Change {
     /// Senderwahl oder weitere Folgen im Player wegklappen.
     DialFolded(bool),
     EpisodesFolded(bool),
+    /// Navigation links und Player rechts.
+    RailFolded(bool),
+    PanelFolded(bool),
     Onboarded(bool),
     Alarm(bool),
     /// Minuten nach Mitternacht.
@@ -200,6 +203,7 @@ pub enum Message {
     Set(Change),
     Map(View),
     MapSearch(String),
+    Pinch(f32),
     /// Eine Adresse oder Datei mit dem Programm öffnen, das dafür zuständig ist.
     Show(String),
     Update,
@@ -344,6 +348,8 @@ pub struct State {
     song: Option<(String, String)>,
     song_due: u64,
     pub view: View,
+    /// Wie weit auf dem Touchpad insgesamt gespreizt wurde; die Karte rechnet mit dem Unterschied.
+    pub pinch: f32,
     pub map_query: String,
     /// Treffer der Suche auf der Karte.
     pub found: Option<Vec<Station>>,
@@ -421,6 +427,7 @@ impl State {
             song: None,
             song_due: 0,
             view: View::default(),
+            pinch: 1.0,
             map_query: String::new(),
             found: None,
             name: String::new(),
@@ -890,6 +897,8 @@ impl State {
             }
             Change::AutoUpdate(on) => settings.auto_update = on,
             Change::DialFolded(on) => settings.dial_folded = on,
+            Change::RailFolded(on) => settings.rail_folded = on,
+            Change::PanelFolded(on) => settings.panel_folded = on,
             Change::EpisodesFolded(on) => settings.episodes_folded = on,
             Change::Quality(quality) => {
                 settings.quality = quality;
@@ -1012,6 +1021,7 @@ impl State {
                 }
                 self.tab = tab;
                 self.open = false;
+                self.look_again();
                 self.top();
                 if tab == Tab::Podcasts {
                     self.enter_podcasts();
@@ -1254,6 +1264,9 @@ impl State {
             }
             Message::Set(change) => return self.set(change),
             Message::Map(view) => self.view = view,
+            // Nur auf der Karte, sonst spränge sie beim nächsten Öffnen.
+            Message::Pinch(by) if self.tab == Tab::Map => self.pinch = (self.pinch * by).clamp(1e-30, 1e30),
+            Message::Pinch(_) => {}
             Message::MapSearch(query) => {
                 self.map_query = query;
                 let query = self.map_query.trim();

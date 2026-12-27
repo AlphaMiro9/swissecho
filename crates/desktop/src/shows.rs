@@ -141,6 +141,10 @@ pub struct Shows {
     pub asked: bool,
     /// Bilder als JPEG; ohne Wert ist eines unterwegs oder fehlt.
     pub pictures: HashMap<String, Option<cosmic::widget::image::Handle>>,
+    /// Was nicht zu holen war. Auf der nächsten Seite versucht es die App wieder, sonst blieben Bilder nach einem Funkloch leer.
+    pub missed: Vec<String>,
+    /// Ihre kräftigste Farbe, für die Blüte im Player.
+    pub accents: HashMap<String, cosmic::iced::Color>,
     /// Wo die geladenen Folgen liegen.
     pub folder: PathBuf,
 }
@@ -169,6 +173,12 @@ impl State {
     /// Ob gerade etwas aus dem Netz geholt werden darf.
     pub fn free(&self) -> bool {
         !(self.clock.metered && self.settings().unmetered_only)
+    }
+
+    pub fn look_again(&mut self) {
+        for url in std::mem::take(&mut self.shows.missed) {
+            self.shows.pictures.remove(&url);
+        }
     }
 
     fn local(&self, url: &str) -> Option<PathBuf> {
@@ -418,8 +428,12 @@ impl State {
 
     pub fn pod(&mut self, message: Pod) -> Vec<Action> {
         match message {
-            Pod::Open(place) => return self.open_place(place),
+            Pod::Open(place) => {
+                self.look_again();
+                return self.open_place(place);
+            }
             Pod::Back => {
+                self.look_again();
                 self.shows.path.pop();
                 self.shows.offsets.truncate(self.shows.path.len() + 1);
                 return vec![Action::Return(self.shows.offset())];
@@ -437,6 +451,7 @@ impl State {
                 }
             }
             Pod::Retry => {
+                self.look_again();
                 let failed: Vec<Topic> = self.shows.charts.iter().filter(|(_, list)| **list == Load::Failed).map(|(topic, _)| *topic).collect();
                 let mut out: Vec<_> = if self.shows.path.is_empty() { failed.into_iter().flat_map(|topic| self.chart(topic)).collect() } else { self.need() };
                 if self.shows.path.last() == Some(&Place::Search) {
@@ -590,7 +605,12 @@ impl State {
             }
             Pod::Picture(url, data) => {
                 if let Some(data) = data {
+                    if let Some(accent) = crate::logos::accent_of(&data) {
+                        self.shows.accents.insert(url.clone(), accent);
+                    }
                     self.shows.pictures.insert(url, Some(cosmic::widget::image::Handle::from_bytes(data)));
+                } else {
+                    self.shows.missed.push(url);
                 }
             }
             Pod::Report(report) => match report {

@@ -1,13 +1,14 @@
 //! Der grosse Player: Titel, Zeitleiste, Knöpfe und darunter die Senderwahl.
 use cosmic::iced::widget::canvas::Canvas;
 use cosmic::iced::widget::stack;
-use cosmic::iced::{Alignment, Length, Radians, Rotation, Size};
+use cosmic::iced::{Alignment, Color, Length, Radians, Rotation, Size};
 use cosmic::widget::{self, button, column, container, icon, mouse_area, row, text};
 use cosmic::{Apply, theme};
 use swissecho_core::Station;
 use swissecho_engine::Command;
 
-use crate::ring::Ring;
+use crate::finger::{Axis, drag, swipe_down};
+use crate::ring::{REACH, Ring};
 use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Change, Message, Row, Sheet, State};
 use crate::view::{Element, icons, sign, single, steps, strip, two};
@@ -27,6 +28,18 @@ pub fn clock(seconds: u32) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
+/// Seite der Blüte. In einem niedrigen Fenster fällt sie weg.
+fn side(size: Size) -> Option<f32> {
+    let side = ((size.height - REST) / (REACH + 0.5)).min((size.width - 32.0) / (2.0 * REACH)).min(RING);
+    (side >= 96.0).then_some(side)
+}
+
+/// Das Bild in der Mitte der Blüte. Unten dürfen die Wellen hinter die Schrift laufen, oben fassen sie alle.
+fn middle<'a>(picture: Element<'a>, side: f32) -> Element<'a> {
+    let above = side * (REACH - 0.235);
+    container(picture).padding([above, 0.0, 0.0, 0.0]).align_x(Alignment::Center).width(Length::Fill).height(side * (REACH + 0.5)).into()
+}
+
 impl State {
     /// `closable`: Neben der Seite gibt es nichts zu schliessen.
     pub fn player(&self, size: Size, closable: bool) -> Element<'_> {
@@ -38,9 +51,9 @@ impl State {
         let Some(station) = self.shown() else {
             return text::body(t.now_on).apply(container).center(Length::Fill).into();
         };
-        let side = (size.height - REST).min(size.width - 48.0).min(RING);
+        let side = side(size);
         let content = column::with_capacity(9)
-            .push_maybe((side >= 96.0).then(|| self.bloom(station, side)))
+            .push_maybe(side.map(|side| middle(self.round_logo(station, side * 0.47), side)))
             .push(self.names(station))
             .push(self.timeline())
             .push(self.transport())
@@ -49,7 +62,8 @@ impl State {
             .push(self.volume(true))
             .spacing(space.space_xs)
             .align_x(Alignment::Center);
-        self.framed(content.into(), closable)
+        let accent = self.logos.get(station).and_then(|logo| logo.accent);
+        self.framed(self.flowered(content.into(), side, accent), closable)
     }
 
     fn framed<'a>(&self, content: Element<'a>, closable: bool) -> Element<'a> {
@@ -57,7 +71,9 @@ impl State {
         let space = theme::spacing();
         let content = container(content).max_width(560).apply(container).padding(space.space_s).center_x(Length::Fill);
         let close = closable.then(|| {
-            button::icon(sign(icons::EXPAND)).name(t.close).on_press(Message::Player(false)).apply(container).padding([space.space_xxs, space.space_xxs, 0, space.space_xxs])
+            // Wie am Handy lässt er sich auch nach unten wegwischen; die ganze Breite ist Griff.
+            let close = button::icon(sign(icons::EXPAND)).large().name(t.close).on_press(Message::Player(false));
+            swipe_down(container(close).padding([space.space_xxs, space.space_xxs, 0, space.space_xxs]).width(Length::Fill), Message::Player(false))
         });
         // In einem sehr niedrigen Fenster lässt sich der Rest schieben.
         column::with_capacity(2).push_maybe(close).push(container(widget::scrollable(content)).center_y(Length::Fill)).into()
@@ -66,7 +82,7 @@ impl State {
     fn episode<'a>(&'a self, clip: &'a Item, size: Size) -> Element<'a> {
         let t = self.texts;
         let space = theme::spacing();
-        let side = (size.height - REST).min(size.width - 48.0).min(RING);
+        let side = side(size);
         let show = button::custom(single(text::body(self.state())))
             .class(theme::Button::Link)
             .name(&clip.show.title)
@@ -82,8 +98,8 @@ impl State {
             .push(self.more_button())
             .spacing(space.space_xxs)
             .align_y(Alignment::Center);
-        column::with_capacity(9)
-            .push_maybe((side >= 96.0).then(|| container(self.picture(&clip.show.image, &clip.show.title, side * 0.8)).center(side)))
+        let content = column::with_capacity(9)
+            .push_maybe(side.map(|side| middle(self.round_picture(&clip.show.image, &clip.show.title, side * 0.47), side)))
             .push(container(names).width(Length::Fill).height(84))
             .push(self.timeline())
             .push(self.transport())
@@ -91,8 +107,8 @@ impl State {
             .push(self.foldable(self.settings().episodes_folded, [t.episodes_show, t.episodes_hide], Change::EpisodesFolded, || self.others(clip)))
             .push(self.volume(true))
             .spacing(space.space_xs)
-            .align_x(Alignment::Center)
-            .into()
+            .align_x(Alignment::Center);
+        self.flowered(content.into(), side, self.shows.accents.get(&clip.show.image).copied())
     }
 
     /// Statt der Senderwahl: weitere Folgen, die nächstältere zuerst.
@@ -130,9 +146,12 @@ impl State {
         column::with_capacity(2).push(handle).push_maybe(content).align_x(Alignment::Center).into()
     }
 
-    fn bloom<'a>(&'a self, station: &'a Station, side: f32) -> Element<'a> {
-        let ring = Ring { station: &station.id, playing: self.active(), pulse: self.pulse.clone(), calm: self.calm };
-        stack![Canvas::new(ring).width(side).height(side), container(self.round_logo(station, side * 0.47)).center(side)].into()
+    /// Die Blüte liegt hinter dem ganzen Player: So haben ihre Wellen Platz, ohne dass sonst etwas rückt.
+    fn flowered<'a>(&'a self, content: Element<'a>, side: Option<f32>, accent: Option<Color>) -> Element<'a> {
+        let Some(side) = side else { return content };
+        let station = self.shown().map_or("", |station| station.id.as_str());
+        let ring = Ring { station, playing: self.active(), pulse: self.pulse.clone(), calm: self.calm, side, accent };
+        stack![content].push_under(Canvas::new(ring).width(Length::Fill).height(Length::Fill)).into()
     }
 
     fn names<'a>(&'a self, station: &'a Station) -> Element<'a> {
@@ -251,7 +270,7 @@ impl State {
         button::icon(sign(icons::MORE)).class(theme::Button::Standard).name(t.more).tooltip(t.more).on_press(Message::Open(Sheet::More)).into()
     }
 
-    /// Der Sender in der Mitte spielt. Das Mausrad dreht, ein Klick springt.
+    /// Der Sender in der Mitte spielt. Mausrad oder Finger drehen, ein Klick springt.
     fn dial_row(&self, width: f32) -> Element<'_> {
         let list = self.dial();
         let current = self.shown().and_then(|shown| list.iter().position(|s| s.id == shown.id)).unwrap_or(0);
@@ -269,7 +288,7 @@ impl State {
                 None => widget::space::horizontal().width(DIAL).into(),
             });
         }
-        mouse_area(line).on_scroll(|delta| Message::Turn(steps(delta))).into()
+        drag(mouse_area(line).on_scroll(|delta| Message::Turn(steps(delta))), Axis::Across, |by| Message::Turn(by / DIAL))
     }
 }
 

@@ -1,5 +1,5 @@
 //! Bedient die Seiten, wie es jemand mit der Maus täte, und malt sie zum Anschauen.
-use cosmic::iced::{Settings, Size};
+use cosmic::iced::{Event, Point, Settings, Size, touch, window};
 use cosmic::widget;
 use iced_test::simulator::Simulator;
 use swissecho_core::feeds::Episode;
@@ -204,6 +204,119 @@ fn the_dial_folds_away() {
     state.update(Message::Set(Change::DialFolded(true)));
     assert!(state.changed && state.settings().dial_folded && !state.settings().episodes_folded);
     see(&state, DESK);
+}
+
+/// Fährt mit dem Finger diesen Weg ab. `rest`: So lange liegt er zuerst still.
+fn glide(ui: &mut Ui<'_>, path: &[Point], rest: std::time::Duration) {
+    let id = touch::Finger(1);
+    let (first, last) = (path[0], path[path.len() - 1]);
+    ui.point_at(first);
+    ui.simulate([Event::Touch(touch::Event::FingerPressed { id, position: first })]);
+    ui.simulate([Event::Window(window::Event::RedrawRequested(std::time::Instant::now() + rest))]);
+    for position in &path[1..] {
+        ui.point_at(*position);
+        ui.simulate([Event::Touch(touch::Event::FingerMoved { id, position: *position })]);
+    }
+    ui.simulate([Event::Touch(touch::Event::FingerLifted { id, position: last })]);
+}
+
+fn middle(ui: &mut Ui<'_>, text: &str) -> Point {
+    ui.find(text).unwrap_or_else(|why| panic!("«{text}»: {why:?}")).bounds().center()
+}
+
+const STILL: std::time::Duration = std::time::Duration::ZERO;
+
+#[test]
+fn a_finger_taps_holds_and_scrolls() {
+    let state = on("de", Tab::Discover);
+    let first = &state.hits[0];
+    let told = |path: &dyn Fn(Point) -> Vec<Point>, rest| {
+        let mut ui = see(&state, DESK);
+        let at = middle(&mut ui, crate::view::short(first));
+        glide(&mut ui, &path(at), rest);
+        // Stehen bleiben ist kein Schieben.
+        ui.into_messages().filter(|m| !matches!(m, Message::Scroll(0.0))).collect::<Vec<_>>()
+    };
+    let tapped = told(&|at| vec![at], STILL);
+    assert!(matches!(&tapped[..], [Message::Play(id)] if *id == first.id), "{tapped:?}");
+    // Lange drücken öffnet dasselbe wie ein Rechtsklick, und das Abheben spielt nicht noch dazu.
+    let held = told(&|at| vec![at], std::time::Duration::from_secs(1));
+    assert!(matches!(&held[..], [Message::Open(Sheet::Station(id, _))] if *id == first.id), "{held:?}");
+    let slid = told(&|at| vec![at, Point::new(at.x, at.y - 30.0), Point::new(at.x, at.y - 90.0)], STILL);
+    assert!(slid.iter().any(|m| matches!(m, Message::Scroll(at) if *at > 50.0)) && !slid.iter().any(|m| matches!(m, Message::Play(_) | Message::Open(_))), "{slid:?}");
+}
+
+#[test]
+fn fingers_turn_the_dial_and_open_the_player() {
+    let mut state = state("de");
+    playing(&mut state, 0, "");
+    let mut ui = see(&state, PHONE);
+    // Die Leiste sitzt über den fünf Knöpfen am unteren Rand.
+    let knobs = middle(&mut ui, "Podcasts");
+    let bar = Point::new(150.0, knobs.y - 60.0);
+    glide(&mut ui, &[bar, Point::new(bar.x, bar.y - 20.0), Point::new(bar.x, bar.y - 60.0)], STILL);
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert!(matches!(&messages[..], [.., Message::Player(true)]) && !messages.iter().any(|m| matches!(m, Message::Pod(Pod::Open(_)))), "{messages:?}");
+
+    state.update(Message::Player(true));
+    let before = state.shown().unwrap().id.clone();
+    let mut ui = see(&state, PHONE);
+    // Die Senderwahl steht über dem Lautstärkeregler; gesucht wird sie von unten her.
+    let mut turned = Vec::new();
+    for y in (300..620).step_by(16).rev() {
+        glide(&mut ui, &[Point::new(180.0, y as f32), Point::new(150.0, y as f32), Point::new(110.0, y as f32)], STILL);
+    }
+    turned.extend(ui.into_messages().filter(|m| matches!(m, Message::Turn(_))));
+    assert!(!turned.is_empty());
+    turned.into_iter().for_each(|m| drop(state.update(m)));
+    assert_ne!(before, state.shown().unwrap().id);
+}
+
+/// Über einer Reihe, die sich seitwärts schiebt, bleibt die Seite trotzdem mit dem Finger erreichbar.
+#[test]
+fn the_page_scrolls_from_within_a_strip() {
+    let mut state = on("de", Tab::Podcasts);
+    pod(&mut state, Pod::Chart(Topic::News, Some((0..30).map(podcast).collect())));
+    pod(&mut state, Pod::Open(Place::Topic(Topic::News)));
+    let mut ui = see(&state, PHONE);
+    let at = { let mid = middle(&mut ui, "Sport"); Point::new(180.0, mid.y) };
+    glide(&mut ui, &[at, Point::new(at.x, at.y - 20.0), Point::new(at.x, at.y - 120.0)], STILL);
+    let sideways = [at, Point::new(at.x - 20.0, at.y), Point::new(at.x - 60.0, at.y + 30.0)];
+    glide(&mut ui, &sideways, STILL);
+    let messages: Vec<_> = ui.into_messages().collect();
+    let places: Vec<f32> = messages.iter().filter_map(|m| if let Message::Pod(Pod::Scroll(at)) = m { Some(*at) } else { None }).collect();
+    // Nach oben geschoben hat nur der erste Weg; der zweite gehörte der Reihe.
+    assert!((80.0..=120.0).contains(places.last().unwrap()), "{places:?}");
+    assert!(!messages.iter().any(|m| matches!(m, Message::Pod(Pod::Open(_)))), "{messages:?}");
+}
+
+#[test]
+fn both_side_bars_fold_away() {
+    let mut state = state("de");
+    playing(&mut state, 0, "Büne Huber - Bälpmoos");
+    let wide = Size::new(1200.0, 700.0);
+    let live = state.texts.live;
+    assert!(see(&state, wide).find("Entdecken").is_ok() && see(&state, wide).find(live).is_ok());
+    state.update(Message::Set(Change::RailFolded(true)));
+    assert!(see(&state, wide).find("Entdecken").is_err());
+    state.update(Message::Set(Change::PanelFolded(true)));
+    assert!(see(&state, wide).find(live).is_err() && state.changed);
+    // Die Leiste unten bringt den Player an den Rand zurück.
+    click(&mut state, wide, "Büne Huber - Bälpmoos");
+    assert!(!state.settings().panel_folded && see(&state, wide).find(live).is_ok());
+}
+
+#[test]
+fn a_missed_picture_is_tried_again_on_the_next_page() {
+    let mut state = on("de", Tab::Podcasts);
+    let look = || Message::Pod(Pod::Look("https://a.ch/bild.jpg".into()));
+    let asked = |state: &mut State| state.update(look()).iter().filter(|a| matches!(a, Action::Picture(_))).count();
+    assert_eq!(1, asked(&mut state));
+    assert_eq!(0, asked(&mut state));
+    state.update(Message::Pod(Pod::Picture("https://a.ch/bild.jpg".into(), None)));
+    assert_eq!(0, asked(&mut state));
+    state.update(Message::Go(Tab::Home));
+    assert_eq!(1, asked(&mut state));
 }
 
 #[test]
@@ -826,6 +939,11 @@ fn bilder() {
                 state.update(Message::Setup(Some(None)));
             }
             "player" => state.open = true,
+            "schmal" => state.library.settings.rail_folded = true,
+            "breit" => {
+                state.library.settings.rail_folded = true;
+                state.library.settings.panel_folded = true;
+            }
             "geraete" => {
                 sheet(&mut state, Sheet::Cast);
                 state.devices = ["Stube", "Küche mit einem ausgesprochen langen Namen am Kühlschrank", "Büro"].map(|name| Device { name: name.into(), address: ([192, 168, 1, 5], 8009).into() }).into();
@@ -917,7 +1035,7 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt", "laden", "ladenkarte"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "verbunden", "trennen", "eingeklappt", "schmal", "breit", "laden", "ladenkarte"];
     // Mit BILDER="start,player" nur diese.
     let wish = std::env::var("BILDER").unwrap_or_default();
     let looks: Vec<_> = looks.into_iter().filter(|look| wish.is_empty() || wish.split(',').any(|w| w == *look)).collect();

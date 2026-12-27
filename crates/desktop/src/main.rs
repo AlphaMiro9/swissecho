@@ -6,6 +6,7 @@
 mod appearance;
 mod discover;
 mod favorites;
+mod finger;
 mod home;
 mod logos;
 mod map;

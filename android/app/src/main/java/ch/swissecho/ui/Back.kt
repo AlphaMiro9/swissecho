@@ -31,6 +31,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/**
+ * Dauer aller Bewegungen zwischen Seiten. Die Geste rechnet in Anteilen der längsten: Dauerte eine länger, etwa der Flug
+ * eines Titelbilds, eilte die Karte dem Finger voraus und spränge, sobald das Bild mittendrin dazukommt.
+ */
+const val TURN = 350
+
 /** Die Zurück-Geste führt den Übergang zu [previous] mit dem Finger; erst das Loslassen ruft [onBack]. */
 @Composable
 fun <T> BackPreview(state: SeekableTransitionState<T>, enabled: Boolean, previous: T, onBack: () -> Unit) {
@@ -59,7 +65,7 @@ fun <T> BackPages(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surface,
-    enter: EnterTransition = fadeIn(),
+    enter: EnterTransition = fadeIn(tween(TURN)),
     content: @Composable AnimatedContentScope.(T) -> Unit,
 ) {
     val state = remember { SeekableTransitionState(current) }
@@ -71,11 +77,11 @@ fun <T> BackPages(
         transitionSpec = {
             // Die tiefere Seite liegt oben; der Abstand hält alle unter der ersten, die immer bei 0 liegt.
             val layer = depth(targetState) - 100f
-            if (depth(targetState) < depth(initialState)) ContentTransform(EnterTransition.None, slideOutHorizontally(tween(350)) { it }, layer)
-            else ContentTransform(enter, fadeOut(), layer)
+            if (depth(targetState) < depth(initialState)) ContentTransform(EnterTransition.None, slideOutHorizontally(tween(TURN)) { it }, layer)
+            else ContentTransform(enter, fadeOut(tween(TURN)), layer)
         },
     ) { shown ->
-        val out by transition.animateFloat(label = "card") { if (it == EnterExitState.PostExit) 1f else 0f }
+        val out by transition.animateFloat({ tween(TURN) }, label = "card") { if (it == EnterExitState.PostExit) 1f else 0f }
         var card by remember { mutableStateOf(false) }
         if (depth(pages.targetState) < depth(shown)) card = true
         Box(

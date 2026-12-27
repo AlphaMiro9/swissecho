@@ -20,6 +20,8 @@ open = "5"
 resvg = { version = "0.45", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+# Damit eigene Bausteine die Sprachausgabe weiterreichen.
+iced_accessibility = { git = "https://github.com/pop-os/libcosmic", rev = "ea55b4848667f4ade977f81b302cf72e6a99e9b4" }
 swissecho-core = { path = "../core" }
 swissecho-engine = { path = "../engine" }
 swissecho-sync = { path = "../sync" }
@@ -32,6 +34,9 @@ qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.4", default-features = false, features = ["tokio"] }
+rustix = { version = "1", features = ["event"] }
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]

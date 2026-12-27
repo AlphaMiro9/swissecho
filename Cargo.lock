@@ -7463,6 +7463,7 @@ name = "swissecho-desktop"
 version = "1.1.1"
 dependencies = [
  "dirs",
+ "iced_accessibility",
  "iced_test",
  "image",
  "include_dir",
@@ -7472,6 +7473,7 @@ dependencies = [
  "open",
  "qrcode",
  "resvg",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "swissecho-core",
@@ -7483,6 +7485,8 @@ dependencies = [
  "tracing-subscriber",
  "tray-icon",
  "url",
+ "wayland-client",
+ "wayland-protocols",
  "windows 0.101.0",
  "windows-registry",
  "winresource",

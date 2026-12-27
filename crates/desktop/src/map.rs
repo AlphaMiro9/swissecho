@@ -1,11 +1,11 @@
-//! Karte der Schweiz mit allen Sendern. Das Mausrad vergrössert, Ziehen verschiebt.
+//! Karte der Schweiz mit allen Sendern. Das Mausrad oder zwei Finger vergrössern, Ziehen verschiebt.
 use std::cell::RefCell;
 use std::sync::LazyLock;
 use std::time::Instant;
 
 use cosmic::iced::widget::canvas::{Action, Cache, Canvas, Event, Frame, Geometry, LineJoin, Path, Program, Stroke, Text};
 use cosmic::iced::widget::stack;
-use cosmic::iced::{Alignment, Color, Length, Point, Rectangle, Size, Vector, alignment, mouse, window};
+use cosmic::iced::{Alignment, Color, Length, Point, Rectangle, Size, Vector, alignment, mouse, touch, window};
 use cosmic::widget::{button, column, container, row, text};
 use cosmic::{Apply, theme};
 use swissecho_core::Station;
@@ -72,12 +72,23 @@ impl View {
     }
 
     /// Vergrössert um den Punkt unter dem Zeiger.
-    fn zoomed(&self, factor: f32, on: Point, size: Size) -> Self {
+    pub fn zoomed(&self, factor: f32, on: Point, size: Size) -> Self {
         let from = self.scale(size);
         let at = Point::new(self.centre.x + (on.x - size.width / 2.0) / from, self.centre.y + (on.y - size.height / 2.0) / from);
         let zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
         let part = self.zoom / zoom;
         View::new(Point::new(at.x + (self.centre.x - at.x) * part, at.y + (self.centre.y - at.y) * part), zoom)
+    }
+
+    /// Zwei Finger wandern von `from` nach `to`: Was unter ihnen liegt, bleibt unter ihnen.
+    fn pinched(&self, from: [Point; 2], to: [Point; 2], size: Size) -> Self {
+        let middle = |[a, b]: [Point; 2]| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let apart = |[a, b]: [Point; 2]| a.distance(b).max(1.0);
+        self.moved(middle(to) - middle(from), size).zoomed(apart(to) / apart(from), middle(to), size)
+    }
+
+    fn moved(&self, by: Vector, size: Size) -> Self {
+        View::new(self.centre - by * (1.0 / self.scale(size)), self.zoom)
     }
 
     /// Ein Stück des Wegs zu `to`; am Schluss genau dort.
@@ -130,6 +141,7 @@ struct Map<'a> {
     /// Zeigt gesuchte Sender; sie tragen ihren Namen.
     query: &'a str,
     view: View,
+    pinch: f32,
     playing: Option<&'a Station>,
     pulse: Pulse,
     calm: bool,
@@ -149,6 +161,9 @@ struct Memory {
     /// Wo die Taste gedrückt wurde und wo der Zeiger zuletzt war.
     grip: Option<(Point, Point)>,
     moved: bool,
+    /// Finger auf der Karte und wo sie zuletzt waren.
+    fingers: Vec<(touch::Finger, Point)>,
+    pinch: Option<f32>,
     bubbles: RefCell<Option<(Grouping, Vec<Bubble>)>>,
     still: Cache,
     look: RefCell<Option<Look>>,
@@ -182,6 +197,53 @@ impl Map<'_> {
                 _ => Message::Map(View::new(hit.at, view.zoom * 2.8)),
             })
         })
+    }
+
+    /// Ein Finger verschiebt wie die Maus, zwei vergrössern. Mit dem ersten bewegten Bildpunkt gilt kein Antippen mehr.
+    fn touched(&self, memory: &mut Memory, event: &touch::Event, bounds: Rectangle) -> Option<Action<Message>> {
+        let size = bounds.size();
+        let local = |at: Point| Point::new(at.x - bounds.x, at.y - bounds.y);
+        match *event {
+            touch::Event::FingerPressed { id, position } => {
+                if !bounds.contains(position) {
+                    return None;
+                }
+                let on = local(position);
+                memory.fingers.retain(|(finger, _)| *finger != id);
+                memory.fingers.push((id, on));
+                // Kommt der zweite Finger dazu, war das Erste kein Antippen.
+                memory.moved = memory.fingers.len() > 1;
+                memory.grip = Some((on, on));
+                Some(Action::capture())
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let at = memory.fingers.iter().position(|(finger, _)| *finger == id)?;
+                let (from, _) = memory.grip?;
+                let on = local(position);
+                memory.moved |= from.distance(on) > 10.0;
+                if !memory.moved {
+                    return Some(Action::capture());
+                }
+                let before: Vec<Point> = memory.fingers.iter().map(|(_, at)| *at).collect();
+                memory.fingers[at].1 = on;
+                memory.seen = match before[..] {
+                    [a, b, ..] if at < 2 => memory.seen.pinched([a, b], [memory.fingers[0].1, memory.fingers[1].1], size),
+                    [last] => memory.seen.moved(on - last, size),
+                    _ => return Some(Action::capture()),
+                };
+                Some(Action::publish(Message::Map(memory.seen)).and_capture())
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                let known = memory.fingers.len();
+                memory.fingers.retain(|(finger, _)| *finger != id);
+                if memory.fingers.len() == known || !memory.fingers.is_empty() {
+                    return None;
+                }
+                let (from, _) = memory.grip.take()?;
+                let tapped = !memory.moved && matches!(event, touch::Event::FingerLifted { .. });
+                tapped.then(|| self.press(memory, from, size)).flatten().map(Action::publish)
+            }
+        }
     }
 
     fn draw_still(&self, frame: &mut Frame, view: View, bubbles: &[Bubble], theme: &cosmic::Theme) {
@@ -267,6 +329,11 @@ impl Program<Message, cosmic::Theme, cosmic::Renderer> for Map<'_> {
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 memory.start.get_or_insert(*now);
+                let was = memory.pinch.replace(self.pinch).unwrap_or(self.pinch);
+                if was != self.pinch && let Some(on) = cursor.position_in(bounds) {
+                    memory.seen = memory.seen.zoomed(self.pinch / was, on, size);
+                    return Some(Action::publish(Message::Map(memory.seen)));
+                }
                 let dt = memory.last.replace(*now).map_or(0.0, |last| (*now - last).as_secs_f32().min(0.1));
                 if memory.grip.is_none() {
                     memory.seen = if self.calm { self.view } else { memory.seen.toward(self.view, 1.0 - (-dt / 0.12).exp()) };
@@ -296,8 +363,7 @@ impl Program<Message, cosmic::Theme, cosmic::Renderer> for Map<'_> {
                 if !memory.moved {
                     return None;
                 }
-                let scale = memory.seen.scale(size);
-                memory.seen = View::new(memory.seen.centre - (on - last) * (1.0 / scale), memory.seen.zoom);
+                memory.seen = memory.seen.moved(on - last, size);
                 memory.grip = Some((from, on));
                 Some(Action::publish(Message::Map(memory.seen)).and_capture())
             }
@@ -305,6 +371,7 @@ impl Program<Message, cosmic::Theme, cosmic::Renderer> for Map<'_> {
                 let (from, _) = memory.grip.take()?;
                 if memory.moved { None } else { self.press(memory, from, size).map(Action::publish) }
             }
+            Event::Touch(event) => self.touched(memory, event, bounds),
             _ => None,
         }
     }
@@ -350,7 +417,7 @@ impl State {
         let space = theme::spacing();
         let stations = self.found.as_deref().unwrap_or(&self.stations);
         let playing = self.now.station.as_ref().filter(|_| self.active());
-        let map = Map { stations, query: self.map_query.trim(), view: self.view, playing, pulse: self.pulse.clone(), calm: self.calm };
+        let map = Map { stations, query: self.map_query.trim(), view: self.view, pinch: self.pinch, playing, pulse: self.pulse.clone(), calm: self.calm };
         let t = self.texts;
         let whole = button::icon(sign(icons::MAP)).class(theme::Button::Standard).name(t.map_reset).tooltip(t.map_reset).on_press(Message::Map(View::default()));
         let whole = (!self.view.far()).then(|| container(whole).align_x(Alignment::End).width(Length::Fill).padding(space.space_xs));
@@ -399,6 +466,35 @@ mod tests {
     }
 
     #[test]
+    fn two_fingers_zoom_and_one_still_taps() {
+        let stations = crate::state::shipped().stations;
+        let one: Vec<_> = stations.iter().filter(|s| s.canton == "BE").take(1).cloned().collect();
+        let map = Map { stations: &one, query: "", view: View::default(), pinch: 1.0, playing: None, pulse: Pulse::default(), calm: true };
+        let bounds = Rectangle::new(Point::new(50.0, 20.0), SIZE);
+        let mut memory = Memory::default();
+        let on = |at: Point| at + Vector::new(50.0, 20.0);
+        let finger = touch::Finger;
+        let send = |memory: &mut Memory, event| map.touched(memory, &event, bounds).and_then(|action| action.into_inner().0);
+
+        let (a, b) = (Point::new(300.0, 300.0), Point::new(500.0, 300.0));
+        assert!(send(&mut memory, touch::Event::FingerPressed { id: finger(1), position: on(a) }).is_none());
+        assert!(send(&mut memory, touch::Event::FingerPressed { id: finger(2), position: on(b) }).is_none());
+        send(&mut memory, touch::Event::FingerMoved { id: finger(1), position: on(Point::new(200.0, 300.0)) });
+        let done = send(&mut memory, touch::Event::FingerMoved { id: finger(2), position: on(Point::new(600.0, 300.0)) });
+        assert!(matches!(done, Some(Message::Map(view)) if (view.zoom - 2.0).abs() < 0.01), "{done:?}");
+        for id in [1, 2] {
+            assert!(send(&mut memory, touch::Event::FingerLifted { id: finger(id), position: on(a) }).is_none());
+        }
+
+        let mut memory = Memory::default();
+        let dot = map.bubbles(&memory, SIZE, |b| View::default().place(b[0].at, SIZE));
+        send(&mut memory, touch::Event::FingerPressed { id: finger(3), position: on(dot) });
+        send(&mut memory, touch::Event::FingerMoved { id: finger(3), position: on(dot + Vector::new(4.0, 3.0)) });
+        let done = send(&mut memory, touch::Event::FingerLifted { id: finger(3), position: on(dot) });
+        assert!(matches!(done, Some(Message::Play(id)) if id == one[0].id));
+    }
+
+    #[test]
     fn flights_arrive() {
         let mut view = View::default();
         let to = View::new(Point::new(1.0, 1.0), 9.0);
@@ -411,7 +507,7 @@ mod tests {
     #[test]
     fn a_click_picks_a_station_or_comes_closer() {
         let stations = crate::state::shipped().stations;
-        let map = |stations| Map { stations, query: "", view: View::default(), playing: None, pulse: Pulse::default(), calm: true };
+        let map = |stations| Map { stations, query: "", view: View::default(), pinch: 1.0, playing: None, pulse: Pulse::default(), calm: true };
         let one: Vec<_> = stations.iter().filter(|s| s.canton == "GR").take(1).cloned().collect();
         let memory = Memory::default();
         let at = map(&one).bubbles(&memory, SIZE, |b| View::default().place(b[0].at, SIZE));

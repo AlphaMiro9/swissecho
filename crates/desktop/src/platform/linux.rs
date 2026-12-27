@@ -6,6 +6,7 @@ use std::time::Duration;
 use cosmic::app::Settings;
 use cosmic::dialog::file_chooser::FileFilter;
 use cosmic::iced::Subscription;
+use cosmic::iced::window::raw_window_handle::RawDisplayHandle;
 use cosmic::{Application, Theme};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
@@ -27,6 +28,14 @@ pub fn run<A: Application<Flags = Start>>(settings: Settings) -> cosmic::iced::R
 /// Unter diesem Namen kennt die Oberfläche das Fenster.
 pub fn mark(settings: &mut cosmic::iced::window::Settings) {
     settings.platform_specific.application_id = crate::APP_ID.into();
+}
+
+/// Die Verbindung des Fensters zu Wayland; unter X11 gibt es sie nicht.
+pub fn display(window: &dyn cosmic::iced::window::Window) -> Option<usize> {
+    match window.display_handle().ok()?.as_raw() {
+        RawDisplayHandle::Wayland(handle) => Some(handle.display.as_ptr() as usize),
+        _ => None,
+    }
 }
 
 /// COSMIC und das Portal der anderen Oberflächen meldet libcosmic selbst.

@@ -11,6 +11,7 @@ use swissecho_core::podcasts::Topic;
 use swissecho_core::station::initials;
 
 use crate::sheets::{chip, local};
+use crate::finger::hold;
 use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Message, Sheet, State};
 use crate::texts::fill;
@@ -103,7 +104,14 @@ impl State {
     /// Das Bild oder, bis es da ist, das Kürzel. Geholt wird es erst, wenn es gleich zu sehen ist.
     pub fn picture<'a>(&self, url: &str, title: &str, side: f32) -> Element<'a> {
         let radii = theme::active().cosmic().corner_radii;
-        let radius = if side > LOGO { radii.radius_m } else { radii.radius_s };
+        self.cut(url, title, side, if side > LOGO { radii.radius_m } else { radii.radius_s })
+    }
+
+    pub fn round_picture<'a>(&self, url: &str, title: &str, side: f32) -> Element<'a> {
+        self.cut(url, title, side, [side / 2.0; 4])
+    }
+
+    fn cut<'a>(&self, url: &str, title: &str, side: f32, radius: [f32; 4]) -> Element<'a> {
         let known = self.shows.pictures.get(url);
         if let Some(Some(picture)) = known {
             return widget::image(picture.clone()).content_fit(ContentFit::Cover).border_radius(radius).width(side).height(side).into();
@@ -226,7 +234,8 @@ impl State {
             .width(width)
             .height(width + LABEL)
             .on_press(pod(Pod::Open(Place::Show(show.clone()))));
-        mouse_area(press).on_right_press(Message::Open(Sheet::Show(show.clone()))).into()
+        let more = Message::Open(Sheet::Show(show.clone()));
+        hold(mouse_area(press).on_right_press(more.clone()), more)
     }
 
     fn covers<'a>(&self, shows: impl Iterator<Item = &'a Show>, width: f32, ranked: bool) -> Element<'a> {
@@ -265,7 +274,8 @@ impl State {
             .selected(self.is_clip(&item.episode))
             .name(item.episode.title.clone())
             .on_press(pod(Pod::Play(Box::new(item.clone()))));
-        mouse_area(shape(press)).on_right_press(Message::Open(Sheet::Episode(Box::new(item)))).into()
+        let more = Message::Open(Sheet::Episode(Box::new(item)));
+        hold(mouse_area(shape(press)).on_right_press(more.clone()), more)
     }
 
     /// Wie weit gehört oder geladen, sonst Tag und Länge.

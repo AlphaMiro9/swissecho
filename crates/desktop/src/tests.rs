@@ -1068,7 +1068,11 @@ fn bilder() {
                         pod(&mut state, Pod::Heard(episodes(0)[1].url.clone()));
                         pod(&mut state, Pod::Open(Place::Inbox));
                     }
-                    "folge" => state.open = true,
+                    "folge" => {
+                        state.open = true;
+                        state.library.settings.videos = true;
+                        state.clip.as_mut().unwrap().episode.video = "https://e.org/v.m3u8".into();
+                    }
                     "shownotes" => drop(pod(&mut state, Pod::Notes(item(0, 0)))),
                     "tempo" => sheet(&mut state, Sheet::Speed),
                     "sendung" => {

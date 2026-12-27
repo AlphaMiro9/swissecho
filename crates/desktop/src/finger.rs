@@ -167,7 +167,10 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Finger<'_> {
                 if touch.mode == Mode::Open {
                     if way.x.hypot(way.y) < SLOP {
                         // Eine Reihe nähme den Finger sonst schon jetzt für sich.
-                        return if matches!(self.wish, Wish::Strip) { () } else { pass(event, shell) };
+                        if !matches!(self.wish, Wish::Strip) {
+                            pass(event, shell);
+                        }
+                        return;
                     }
                     touch.mode = match &self.wish {
                         Wish::Drag(axis, _) if *axis == Axis::of(way) => Mode::Mine,

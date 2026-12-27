@@ -27,11 +27,11 @@ Bis zu 30 Minuten im laufenden Programm. Was dir gefällt, nimmst du auf.
 
 ## Podcasts im Abo
 
-Neue Folgen landen im Posteingang, mit Shownotes und Download für unterwegs.
+Neue Folgen landen im Posteingang, mit Shownotes und Download für unterwegs. Gibt es eine Folge auch als Video, kannst du sie auf Wunsch anschauen.
 
 ## Handy und Computer, ein Radio
 
-SwissEcho gibt es auch für Linux und Windows. Einmal den Code am Bildschirm scannen, und Favoriten, Podcasts und angefangene Folgen sind auf beiden Geräten gleich. Am Handy angefangen, am Computer weitergehört, direkt von Gerät zu Gerät und verschlüsselt.
+SwissEcho gibt es auch für Linux und Windows. Einmal den Code am Bildschirm scannen, und Favoriten, Podcasts und angefangene Folgen sind auf beiden Geräten gleich. Am Handy angefangen, am Computer weitergehört, direkt von Gerät zu Gerät und verschlüsselt. Im selben WLAN spielen beide auch zusammen: überall derselbe Ton, oder links das eine und rechts das andere.
 
 <div align="center"><img src="store-listing/computer/start.png" width="70%" alt="SwissEcho am Computer: die Startseite"></div>
 
@@ -50,7 +50,7 @@ Vorschläge entstehen auf deinem Gerät und bleiben dort. Du kannst sie ansehen,
 
 - **Sprachen:** Deutsch, Français, Italiano, Rumantsch, English
 - **Handy:** Android 8 oder neuer, 64-Bit-ARM
-- **Linux:** `.deb` für Pop!_OS und Ubuntu ab 24.04 und Debian ab 13, Flatpak für alle anderen
+- **Linux:** `.deb` für Pop!_OS und Ubuntu ab 24.04 und Debian ab 13, Flatpak für alle anderen, auch für ARM
 - **Windows:** Windows 10 oder 11, 64 Bit. Beim Einrichten warnt Windows vor einem unbekannten Herausgeber, weil unser Programm noch nicht signiert ist: «Weitere Informationen», dann «Trotzdem ausführen».
 - **Kosten:** keine. Ton braucht Daten; auf Wunsch spielt SwissEcho nur über WLAN.
 - **Fehlt ein Sender oder klappt etwas nicht?** [Schreib uns](https://github.com/AlphaMiro9/swissecho/issues).

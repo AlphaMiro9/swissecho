@@ -288,6 +288,21 @@ open class ScreensTest {
         rule.onNodeWithText(text(R.string.sync_what)).performClick()
         shot("18-geraete-auswahl")
         rule.onNodeWithText(text(R.string.finished)).performClick()
+        val vm = ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        fun force(target: Any, name: String, value: Any?) = rule.runOnUiThread {
+            val field = target.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (field.get(target) as androidx.compose.runtime.MutableState<Any?>).value = value
+        }
+        rule.runOnUiThread { vm.expanded = true }
+        rule.onNodeWithContentDescription(text(R.string.cast)).performClick()
+        shot("18-geraete-ton")
+        force(vm, "castName", known.name)
+        force(devices, "side", uniffi.swissecho.DuetSide.LEFT)
+        shot("18-geraete-zusammen")
+        force(vm, "castName", "")
+        force(devices, "side", null)
+        rule.runOnUiThread { vm.expanded = false }
         show(uniffi.swissecho.SyncView(listOf(known), true, null, false, false, uniffi.swissecho.SyncTrouble.AWAY, uniffi.swissecho.SyncChoice(true, true, true, false)))
         rule.runOnUiThread { devices.invitation = CONNECT_LINK + "1/a/b" }
         shot("18-geraete-link")

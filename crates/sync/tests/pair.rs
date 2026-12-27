@@ -448,7 +448,7 @@ fn real_phone_plays_along() {
         let due = ((line.time() - begin + 800_000).max(0) as f64 * 0.048) as u64;
         while sent < due {
             let sound = (0..960).flat_map(|n| [((sent + n) as f64 * 440.0 / 48_000.0 * std::f64::consts::TAU).sin().mul_add(300.0, 0.0) as i16; 2]).collect();
-            if sent % 9_600 == 0 {
+            if sent.is_multiple_of(9_600) {
                 line.send(&Piece::Anchor(sent, begin + (sent as f64 / 0.048) as i64));
             }
             line.send(&Piece::Sound(sent, sound));

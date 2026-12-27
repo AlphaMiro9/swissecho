@@ -1,6 +1,8 @@
-# 1.1.1
+# 1.2.0
 
-- **Computer verbinden:** Den Code am Computer scannt jetzt die App selbst, in den Einstellungen unter «Geräte».
-- **Neue Folgen:** SwissEcho meldet dir leise, wenn ein abonnierter Podcast eine neue Folge hat. Abschalten kannst du das in den Einstellungen.
-- **Heruntergeladene Podcasts:** Sie stehen jetzt auch bei den Favoriten.
-- **Zurück-Geste:** Bei Podcasts, Sendungen, Karte und Einstellungen siehst du schon beim Wischen, wohin es zurückgeht.
+- **Zusammen spielen:** Handy und Computer spielen im selben WLAN dasselbe im selben Moment. Auf Wunsch übernimmt jedes Gerät eine Seite, links oder rechts. Du findest es dort, wo du auch den Chromecast wählst.
+- **Du bestimmst, was abgeglichen wird:** Favoriten, gemerkte Titel und Podcasts lassen sich einzeln abschalten. Neu gehen auf Wunsch auch heruntergeladene Folgen und Aufnahmen hinüber.
+- **Videos zu Podcasts:** Einige Podcasts gibt es auch zum Anschauen. Einschalten kannst du das in den Einstellungen unter «Wiedergabe».
+- **Am Computer:** Alles lässt sich mit dem Finger bedienen, die Leisten lassen sich einklappen, und die Blume im Player nimmt die Farbe des Senders an.
+- **Linux auf ARM:** Das Flatpak gibt es jetzt auch für Computer mit ARM-Chip.
+- **Ruhiger:** Die Karte wechselt beim Verschieben nicht mehr die Seite, und die Zurück-Geste bei Podcasts zeigt alle Bilder.

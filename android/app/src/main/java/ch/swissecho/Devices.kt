@@ -64,6 +64,7 @@ private object Native {
  * Abgleich mit dem Computer. Läuft nur, wenn einer verbunden ist, und nur solange die App offen ist oder spielt.
  * Schlüssel und Buch liegen im Ordner, den Android nie sichert.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Devices(private val app: App) : SyncHost {
     private val main = Handler(Looper.getMainLooper())
     private val folder = File(app.noBackupFilesDir, "abgleich")

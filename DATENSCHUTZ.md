@@ -1,6 +1,6 @@
 # Datenschutzerklärung SwissEcho
 
-Stand: 26. Dezember 2026. Fragen dazu beantworten wir über die [Issues auf GitHub](https://github.com/AlphaMiro9/swissecho/issues).
+Stand: 27. Dezember 2026. Fragen dazu beantworten wir über die [Issues auf GitHub](https://github.com/AlphaMiro9/swissecho/issues).
 
 ## Kurz gesagt
 
@@ -10,7 +10,7 @@ SwissEcho hat kein Benutzerkonto, keine Werbung, keine Statistik und kein Tracki
 
 Favoriten, Gruppen, eigene Sender, zuletzt gehörte Sender, die letzten 100 gehörten Titel mit Sender und Uhrzeit, gemerkte Titel, abonnierte Podcasts, Feed-Adressen geöffneter Podcasts, angefangene und weggeräumte Folgen, heruntergeladene Folgen, Einstellungen und Wecker. Je nach Gerät und Einstellung sichert Android diese Angaben, etwa in deinem eigenen Google-Konto oder mit Seedvault am Ort deiner Wahl. Aufnahmen liegen im Ordner `Music/SwissEcho`. Heruntergeladene Folgen und der Schlüssel für den Abgleich sind von Sicherungen ausgenommen.
 
-**Am Computer** liegen dieselben Angaben unter Linux in `~/.local/share/swissecho` und unter Windows in `%LOCALAPPDATA%\SwissEcho`, Gelerntes dort in der eigenen Datei `gelerntes.json`. Heruntergeladene Folgen liegen daneben im Ordner `podcasts`. Im Flatpak liegen alle diese Ordner stattdessen unter `~/.var/app/ch.swissecho.SwissEcho`. Zwischengespeichertes, etwa der Ton zum Zurückspulen, Ranglisten und Bilder der Podcasts, liegt in `~/.cache/swissecho` und in `%LOCALAPPDATA%\SwissEcho\cache`. Einen Standort fragt der Computer nie ab. SwissEcho selbst sichert dort nichts automatisch; legst du eine Sicherung an, bestimmst du den Ort.
+**Am Computer** liegen dieselben Angaben unter Linux in `~/.local/share/swissecho` und unter Windows in `%LOCALAPPDATA%\SwissEcho`, Gelerntes dort in der eigenen Datei `gelerntes.json`. Heruntergeladene Folgen liegen daneben im Ordner `podcasts`. Im Flatpak liegen alle diese Ordner stattdessen unter `~/.var/app/ch.swissecho.SwissEcho`. Zwischengespeichertes, etwa der Ton zum Zurückspulen, Ranglisten, Bilder der Podcasts und die Adressen des zuletzt geöffneten Videos, liegt in `~/.cache/swissecho` und in `%LOCALAPPDATA%\SwissEcho\cache`. Einen Standort fragt der Computer nie ab. SwissEcho selbst sichert dort nichts automatisch; legst du eine Sicherung an, bestimmst du den Ort.
 
 **Persönliche Vorschläge:** SwissEcho zählt auf dem Gerät, wie viele Minuten du einen Sender oder Podcast hörst, getrennt nach Werktag und Wochenende sowie Morgen, Tag, Abend und Nacht, und welche Sender du rasch wegschaltest. Genaue Zeitpunkte, Suchbegriffe und Standort gehören nicht dazu. Ältere Angaben verblassen: Nach 30 Tagen zählen sie noch halb. Diese Angaben verlassen das Gerät nie und sind auch von Sicherungen ausgenommen. In den Einstellungen unter «Persönliche Vorschläge» kannst du sie ansehen, löschen und das Lernen ausschalten.
 
@@ -20,8 +20,9 @@ Favoriten, Gruppen, eigene Sender, zuletzt gehörte Sender, die letzten 100 geh�
 
 Freiwillig und erst nach dem Verbinden über den QR-Code. Ohne verbundenes Gerät läuft davon nichts.
 
-- **Was abgeglichen wird:** Favoriten, Gruppen, eigene Sender, gemerkte Titel, abonnierte Podcasts, angefangene und weggeräumte Folgen samt Stelle, Sprachregion und Genres. Das Gelernte für die Vorschläge, der Verlauf, Wecker, Aufnahmen und der Standort bleiben auf dem Gerät, wo sie entstanden sind.
+- **Was abgeglichen wird:** Favoriten, Gruppen, eigene Sender, gemerkte Titel, abonnierte Podcasts, angefangene und weggeräumte Folgen samt Stelle, Sprachregion und Genres. In den Einstellungen unter «Was abgeglichen wird» wählst du davon ab, was du nicht möchtest. Heruntergeladene Folgen und Aufnahmen gehen nur hinüber, wenn du das dort einschaltest. Das Gelernte für die Vorschläge, der Verlauf, Wecker und der Standort bleiben auf dem Gerät, wo sie entstanden sind.
 - **Wie:** direkt von Gerät zu Gerät und durchgehend verschlüsselt. Es gibt keine Kopie auf einem Server. Jedes Gerät hat einen eigenen Schlüssel, der es nie verlässt.
+- **Dateien und gemeinsames Spielen:** Heruntergeladene Folgen, Aufnahmen und der Ton beim gemeinsamen Spielen gehen nur direkt von Gerät zu Gerät, nie über einen Vermittler. Spielen beide zusammen, holt nur der Computer den Ton aus dem Internet.
 - **Im WLAN:** Handy und Computer finden sich im selben Netz. Solange die App läuft, kündigt sich das Handy dort unter einer zufälligen Kennung an, ohne deinen Namen.
 - **Auch unterwegs:** Sind die Geräte nicht im selben Netz, hilft ein Vermittler von [iroh](https://www.iroh.computer) (Firma number 0, USA), dass sie sich finden, und reicht die Daten notfalls verschlüsselt weiter. Er kann sie nicht lesen, sieht aber die IP-Adressen, die Kennungen beider Geräte, Zeitpunkt und Datenmenge. Zum Verbinden über den QR-Code kann er ebenfalls dienen. Mit dem Schalter «Auch unterwegs» stellst du ihn ab; dann geht der Abgleich nur noch im WLAN.
 - **Aufhören:** Halte in den Einstellungen das Gerät gedrückt oder wähle am Computer «Trennen». Danach fliesst nichts mehr; was schon abgeglichen ist, bleibt auf beiden Geräten.
@@ -38,6 +39,7 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Laufende Sendung bei laut.fm | api.laut.fm |
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext oder die Nummer des geöffneten Podcasts) | Apple (itunes.apple.com, mzstatic.com) |
 | Podcast-Folgen und ihre Bilder; bei abonnierten Podcasts fragt die App beim Öffnen und etwa alle vier Stunden im Hintergrund nach neuen Folgen; das Fragen im Hintergrund lässt sich in den Einstellungen abschalten | Server, die der jeweilige Podcast angibt |
+| Videos zu Podcasts, falls du sie einschaltest und eines öffnest | Server, die der jeweilige Podcast angibt. Am Computer spielt es dein Videoprogramm ab; was dieses sonst sendet, steht in dessen Datenschutzerklärung |
 | Neue Senderliste, höchstens einmal täglich, nach einem Fehlschlag nach einer Stunde wieder; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
 | Abgleich, falls du Geräte verbunden hast | Dein anderes Gerät; bei «Auch unterwegs» dazu ein Vermittler von iroh (iroh.link) |
 | Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast. Am Computer sucht SwissEcho nur danach, solange die Auswahl der Geräte offen ist |

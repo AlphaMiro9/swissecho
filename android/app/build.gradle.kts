@@ -31,8 +31,8 @@ android {
         applicationId = "ch.swissecho"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "1.2.0"
+        versionCode = 24
+        versionName = "1.2.1"
         // Leer = keine Katalog-Updates. Werte in gradle.properties oder mit -P setzen.
         buildConfigField("String", "CATALOG_URL", "\"${providers.gradleProperty("swissecho.catalogUrl").getOrElse("")}\"")
         buildConfigField("String", "CATALOG_KEY", "\"${providers.gradleProperty("swissecho.catalogKey").getOrElse("")}\"")

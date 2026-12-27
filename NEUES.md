@@ -1,4 +1,8 @@
-# 1.2.0
+# 1.2.1
+
+- **Zusammen spielen beginnt zuverlässig:** Manchmal blieb das Handy am Anfang einige Sekunden stumm. Das ist behoben.
+
+Neu seit 1.2.0:
 
 - **Zusammen spielen:** Handy und Computer spielen im selben WLAN dasselbe im selben Moment. Auf Wunsch übernimmt jedes Gerät eine Seite, links oder rechts. Du findest es dort, wo du auch den Chromecast wählst.
 - **Du bestimmst, was abgeglichen wird:** Favoriten, gemerkte Titel und Podcasts lassen sich einzeln abschalten. Neu gehen auf Wunsch auch heruntergeladene Folgen und Aufnahmen hinüber.

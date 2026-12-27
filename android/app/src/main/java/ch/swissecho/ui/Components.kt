@@ -240,7 +240,9 @@ fun clock(millis: Long): String {
 /** Kleiner Player über der Navigation; Antippen öffnet den grossen. */
 @Composable
 fun NowBar(player: PlayerViewModel, modifier: Modifier = Modifier) {
-    val station = player.station ?: return
+    // Wer mit einem Podcast beginnt, hat noch keinen Sender.
+    val station = player.station
+    if (station == null && player.clip == null) return
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.secondaryContainer)
@@ -249,10 +251,10 @@ fun NowBar(player: PlayerViewModel, modifier: Modifier = Modifier) {
     ) {
         val clip = player.clip
         val art = Modifier.size(48.dp).sharedArt().clip(RoundedCornerShape(16.dp))
-        if (clip != null) ClipArt(clip.image, art) else StationArt(station, art)
+        if (clip != null) ClipArt(clip.image, art) else if (station != null) StationArt(station, art)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(clip?.title ?: station.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-            Text(player.line.ifEmpty { subtitle(station) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(clip?.title ?: station?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+            Text(player.line.ifEmpty { station?.let { subtitle(it) }.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         ShapeButton(
             if (player.playing || player.buffering) R.drawable.ic_pause else R.drawable.ic_play,

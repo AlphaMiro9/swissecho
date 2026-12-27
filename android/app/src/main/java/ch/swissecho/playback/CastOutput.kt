@@ -125,15 +125,17 @@ class CastOutput(
         if (phase == CastPhase.CLOSED) onEnd()
     }
 
-    /** Am anderen Gerät wurde etwas anderes gewählt. */
-    fun adopt(item: MediaItem, playing: Boolean) {
+    /** Am anderen Gerät läuft [item], auch wenn es hier niemand gewählt hat. Steht es dort still, wartet es auch hier. */
+    fun adopt(item: MediaItem, there: CastPhase) {
+        val runs = there != CastPhase.IDLE
+        if (items.getOrNull(index)?.mediaItem?.mediaId == item.mediaId && (loaded || !runs)) return
         items = listOf(entry(item))
         index = 0
         error = null
         ended = false
-        prepared = true
-        loaded = true
-        wanted = playing
+        prepared = runs
+        loaded = runs
+        wanted = there == CastPhase.PLAYING || there == CastPhase.LOADING
         update()
     }
 

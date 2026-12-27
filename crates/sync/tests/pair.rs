@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use iroh::RelayMode;
 use swissecho_core::Library;
 use swissecho_core::sync::{Choice, Entries, Ledger, Parcel, Refusal};
-use swissecho_core::duet::{Piece, Wish};
+use swissecho_core::cast::Phase;
+use swissecho_core::duet::{Now, Piece, Side, Wish};
 use swissecho_sync::duet::{Duet, News, Said};
 use swissecho_sync::{Host, Service, Trouble, View};
 
@@ -399,4 +400,66 @@ fn real_phone() {
     println!("Favorit wieder entfernt");
     std::thread::sleep(Duration::from_secs(20));
     println!("{:?}", pc.service.view());
+}
+
+/// Spielt mit der echten App zusammen. Sie muss schon verbunden sein (`real_phone`). Danach am Handy im Player
+/// auf Pause drücken.
+#[test]
+#[ignore = "braucht ein Handy"]
+fn real_phone_plays_along() {
+    let pc = device(1, 0);
+    let kept = std::env::var("BUCH").expect("BUCH: Datei, in der die Verbindung bleibt");
+    if let Ok(book) = std::fs::read(&kept) {
+        std::fs::write(&pc.file, book).unwrap();
+    }
+    // Wie die App mit Relay: Nur so findet der Computer ein Handy, das schon verbunden war.
+    let pc = meet(pc.file.clone(), pc.app.clone(), RelayMode::Default);
+    if pc.service.view().devices.is_empty() {
+        println!("LINK {}", pc.link());
+    }
+    let patient = |what: &str, test: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !test() {
+            assert!(start.elapsed() < Duration::from_secs(120), "{what}: {:?}", pc.service.view());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("{what}: {:.1} s", start.elapsed().as_secs_f32());
+    };
+    patient("verbunden", &|| pc.service.view().devices.iter().any(|d| d.synced > 0));
+    std::fs::copy(&pc.file, &kept).unwrap();
+    let id = pc.service.view().devices[0].id.clone();
+    pc.service.together(&id, true);
+    patient("zusammen", &|| pc.app.duet.lock().unwrap().0.is_some());
+    let line = pc.app.duet.lock().unwrap().0.clone().unwrap();
+    let media = swissecho_core::cast::Media {
+        url: "https://e.org/ton.mp3".into(), content_type: "audio/mpeg".into(), live: false, title: "Probe".into(), subtitle: "Computer".into(), ..Default::default()
+    };
+    let now = |phase| Said::Now(Now { media: Some(media.clone()), phase, position: 0.0, duration: 600.0, side: Side::Both });
+    line.say(now(Phase::Playing));
+    line.send(&Piece::Start(48_000));
+    let begin = line.time() + 800_000;
+    let mut sent = 0_u64;
+    let paused = || pc.app.duet.lock().unwrap().1.contains(&Said::Wish(Wish::Pause));
+    let start = Instant::now();
+    // Leise 440 Hertz, 800 Millisekunden im Voraus, bis jemand am Handy pausiert.
+    while !paused() {
+        assert!(start.elapsed() < Duration::from_secs(90), "keine Pause vom Handy: {:?}", pc.app.duet.lock().unwrap().1);
+        assert!(pc.app.duet.lock().unwrap().0.is_some(), "abgebrochen");
+        let due = ((line.time() - begin + 800_000).max(0) as f64 * 0.048) as u64;
+        while sent < due {
+            let sound = (0..960).flat_map(|n| [((sent + n) as f64 * 440.0 / 48_000.0 * std::f64::consts::TAU).sin().mul_add(300.0, 0.0) as i16; 2]).collect();
+            if sent % 9_600 == 0 {
+                line.send(&Piece::Anchor(sent, begin + (sent as f64 / 0.048) as i64));
+            }
+            line.send(&Piece::Sound(sent, sound));
+            sent += 960;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("Pause vom Handy nach {:.1} s", start.elapsed().as_secs_f32());
+    line.send(&Piece::Clear);
+    line.say(now(Phase::Paused));
+    std::thread::sleep(Duration::from_secs(3));
+    pc.service.apart();
+    std::thread::sleep(Duration::from_secs(2));
 }

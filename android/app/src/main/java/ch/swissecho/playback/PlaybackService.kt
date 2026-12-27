@@ -724,9 +724,9 @@ class PlaybackService : MediaLibraryService() {
         }
         val waiting = item?.mediaId != current && output.playWhenReady && SystemClock.elapsedRealtime() - sentAt < 3000
         if (waiting) return
-        if (item != null && item.mediaId != current) {
+        if (item != null) {
             sent = item.mediaId
-            output.adopt(item, now.phase == CastPhase.PLAYING || now.phase == CastPhase.LOADING)
+            output.adopt(item, now.phase)
         }
         link.heard(now)
     }

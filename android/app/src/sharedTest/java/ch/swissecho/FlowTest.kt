@@ -173,11 +173,7 @@ class FlowTest {
     fun episodesFoldLikeTheDial() {
         val r = context.repository
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
-        fun clip(value: Clip?) = rule.runOnUiThread {
-            val field = PlayerViewModel::class.java.getDeclaredField("clip\$delegate").apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST")
-            (field.get(vm) as androidx.compose.runtime.MutableState<Clip?>).value = value
-        }
+        fun clip(value: Clip?) = force(vm, "clip", value)
         rule.runOnUiThread {
             context.settings.dialFolded = false
             context.settings.episodesFolded = false
@@ -195,6 +191,26 @@ class FlowTest {
             context.settings.episodesFolded = false
             for (i in 1..3) r.forgetStarted("falten$i")
         }
+    }
+
+    /** Stellt etwas ein, das sonst nur die Wiedergabe setzt. */
+    private fun force(vm: PlayerViewModel, name: String, value: Any?) = rule.runOnUiThread {
+        val field = PlayerViewModel::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(vm) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
+
+    /** Wer gleich mit einem Podcast beginnt, hat noch nie einen Sender gewählt. */
+    @Test
+    fun aPodcastShowsWithoutAnyStation() {
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[PlayerViewModel::class.java]
+        val before = vm.station
+        force(vm, "current", null)
+        force(vm, "clip", Clip("clip:erste", "Die allererste Folge", "Testpodcast", ""))
+        rule.waitUntil(5000) { rule.onAllNodesWithText("Die allererste Folge").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Testpodcast").assertIsDisplayed()
+        force(vm, "clip", null)
+        force(vm, "current", before)
     }
 
     private fun foldsAwayAndComesBack(row: String, folded: () -> Boolean) {

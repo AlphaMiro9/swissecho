@@ -17,7 +17,7 @@ jobs:
         with: { persist-credentials: false }
       - if: github.ref_type == 'tag'
         run: grep -q "^version = \"${GITHUB_REF_NAME#v}\"" crates/desktop/Cargo.toml
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev dpkg-dev weston
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev nasm dpkg-dev weston
       - run: rustup toolchain install
       - run: tools/paket.sh
       - run: sudo apt-get install -y ./dist/*.deb && dbus-run-session tools/probelauf.sh swissecho
@@ -58,6 +58,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
       - run: rustup toolchain install
+      # Ohne nasm liefe das Video ohne ein Wort viel langsamer; darum bricht der Bau hier lieber ab.
+      - run: |
+          choco install nasm -y --no-progress
+          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+      - run: nasm -v
       - run: cargo build --release -p swissecho-desktop --locked
       - shell: pwsh
         run: |

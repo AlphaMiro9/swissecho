@@ -4,6 +4,7 @@ use cosmic::widget::settings::{item, section};
 use cosmic::widget::{self, button, column, container, flex_row, list, row, text};
 use cosmic::{Apply, theme};
 use swissecho_core::library::{Buffer, Quality};
+use swissecho_core::support;
 use swissecho_core::taste::Kind;
 
 use crate::shows::Pod;
@@ -48,12 +49,10 @@ impl State {
         let space = theme::spacing();
         let back = button::icon(sign(icons::ARROW_BACK)).name(t.back).on_press(Message::Go(Tab::Home));
         let head = row::with_capacity(2).push(back).push(text::title2(t.settings)).spacing(space.space_xxs).align_y(Alignment::Center);
-        let mut about = section().title(t.about);
-        if let Some(new) = self.catalog.newer(env!("CARGO_PKG_VERSION")) {
-            about = about.add(entry(icons::SAVE, fill(t.new_version, &[new]), t.new_version_text.into(), Message::Release));
-        }
-        column::with_capacity(9)
+        let about = section().title(t.about);
+        column::with_capacity(11)
             .push(head)
+            .push_maybe(self.upgrade_card())
             .push(self.alarm_card())
             .push(self.playback())
             .push(self.look())
@@ -66,6 +65,7 @@ impl State {
                     .add(entry(icons::SAVE, t.export_, t.backup_text.into(), Message::Export))
                     .add(entry(icons::RESTORE, t.import_, String::new(), Message::Import)),
             )
+            .push(self.support())
             .push(about.add(entry(icons::SHUFFLE, t.run_setup, String::new(), Message::Set(Change::Onboarded(false)))).add(
                 item::builder("SwissEcho").icon(glyph(icons::INFO, 20)).description(format!("{}\n{}", fill(t.about_text, &[env!("CARGO_PKG_VERSION")]), t.map_credit)).control(widget::space::horizontal().width(0)),
             ))
@@ -75,6 +75,17 @@ impl State {
             .padding(space.space_s)
             .center_x(Length::Fill)
             .apply(page)
+    }
+
+    fn support(&self) -> Element<'_> {
+        let t = self.texts;
+        let copy = button::icon(sign(icons::COPY)).name(t.donate_copy).tooltip(t.donate_copy).on_press(Message::Copy(support::LIGHTNING.into()));
+        section()
+            .title(t.donate)
+            .add(text::body(t.donate_text))
+            .add(entry(icons::COFFEE, "Buy Me a Coffee", support::COFFEE.into(), Message::Show(format!("https://{}", support::COFFEE))))
+            .add(item::builder("Lightning").icon(glyph(icons::BOLT, 20)).description(support::LIGHTNING).control(copy))
+            .into()
     }
 
     pub fn alarm_time(&self) -> String {
@@ -137,7 +148,6 @@ impl State {
             .title(t.section_playback)
             .add(toggle(icons::PLAY, t.autoplay, s.autoplay, Change::Autoplay))
             .add(toggle(icons::WIFI, t.unmetered, s.unmetered_only, Change::UnmeteredOnly))
-            .add(item::builder(t.videos).icon(glyph(icons::VIDEO, 20)).description(t.videos_there).toggler(s.videos, |on| Message::Set(Change::Videos(on))))
             .add(pick(icons::EQUALIZER, t.quality, fill(t.quality_note, &[&thrifty]), quality, s.quality, Change::Quality))
             .add(pick(icons::SPEED, t.buffer, t.buffer_hint.into(), buffer, s.buffer, Change::Buffer))
             .into()

@@ -204,10 +204,10 @@ fn both_play_the_same_moment() {
 
     // Der Wert verrät seine Nummer; Nummer 0 klingt in 400 ms.
     let begin = leader.time() + 400_000;
-    leader.send(&Piece::Start(48_000));
-    leader.send(&Piece::Anchor(0, begin));
+    leader.send(Piece::Start(48_000));
+    leader.send(Piece::Anchor(0, begin));
     for i in 0..20 {
-        leader.send(&Piece::Sound(i * 1_440, (0..1_440).flat_map(|n| [(i * 1_440 + n) as i16; 2]).collect()));
+        leader.send(Piece::Sound(i * 1_440, (0..1_440).flat_map(|n| [(i * 1_440 + n) as i16; 2]).collect()));
     }
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(48_000, follower.rate());
@@ -434,9 +434,9 @@ fn real_phone_plays_along() {
     let media = swissecho_core::cast::Media {
         url: "https://e.org/ton.mp3".into(), content_type: "audio/mpeg".into(), live: false, title: "Probe".into(), subtitle: "Computer".into(), ..Default::default()
     };
-    let now = |phase| Said::Now(Now { media: Some(media.clone()), phase, position: 0.0, duration: 600.0, side: Side::Both });
+    let now = |phase| Said::Now(Now { media: Some(media.clone()), phase, position: 0.0, duration: 600.0, side: Side::Both, shift: 0 });
     line.say(now(Phase::Playing));
-    line.send(&Piece::Start(48_000));
+    line.send(Piece::Start(48_000));
     let begin = line.time() + 800_000;
     let mut sent = 0_u64;
     let paused = || pc.app.duet.lock().unwrap().1.contains(&Said::Wish(Wish::Pause));
@@ -449,15 +449,15 @@ fn real_phone_plays_along() {
         while sent < due {
             let sound = (0..960).flat_map(|n| [((sent + n) as f64 * 440.0 / 48_000.0 * std::f64::consts::TAU).sin().mul_add(300.0, 0.0) as i16; 2]).collect();
             if sent.is_multiple_of(9_600) {
-                line.send(&Piece::Anchor(sent, begin + (sent as f64 / 0.048) as i64));
+                line.send(Piece::Anchor(sent, begin + (sent as f64 / 0.048) as i64));
             }
-            line.send(&Piece::Sound(sent, sound));
+            line.send(Piece::Sound(sent, sound));
             sent += 960;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
     println!("Pause vom Handy nach {:.1} s", start.elapsed().as_secs_f32());
-    line.send(&Piece::Clear);
+    line.send(Piece::Clear);
     line.say(now(Phase::Paused));
     std::thread::sleep(Duration::from_secs(3));
     pc.service.apart();

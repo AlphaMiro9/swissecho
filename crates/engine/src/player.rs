@@ -16,6 +16,7 @@ use crate::alarm::{self, Alarm};
 use crate::away::{Away, Source, Turn};
 use crate::cast::Device;
 use crate::episode::{Clip, Episode, Over};
+use crate::film::Screen;
 use crate::pair::{LEAD, Pair, Partner};
 use crate::pulse::{Meter, Pulse};
 use crate::record::Recording;
@@ -44,6 +45,8 @@ const ECHO: Duration = Duration::from_millis(700);
 pub enum Command {
     Play(Box<Station>),
     Episode(Box<Clip>),
+    /// Die laufende Folge von dieser Adresse als Video zeigen; leer heisst wieder nur Ton.
+    Watch(String),
     /// In einer Folge zu dieser Sekunde.
     Seek(f32),
     /// Tempo der Folgen, 1 ist das gewöhnliche.
@@ -125,6 +128,8 @@ pub struct Snapshot {
     pub station: Option<Station>,
     /// Adresse der Folge, wenn statt eines Senders eine läuft.
     pub clip: Option<String>,
+    /// Adresse des Videos, das dazu läuft; sonst leer.
+    pub film: String,
     /// Stelle und Länge der Folge in Sekunden; ohne Länge 0.
     pub position: u32,
     pub duration: u32,
@@ -182,6 +187,7 @@ impl Speaker for Output {
 pub struct Engine {
     commands: Option<Sender<Command>>,
     pub pulse: Pulse,
+    pub screen: Screen,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -205,6 +211,8 @@ impl Engine {
         let (send, commands) = channel();
         let pulse = Pulse::default();
         let shared = pulse.clone();
+        let screen = Screen::default();
+        let shown = screen.clone();
         let thread = std::thread::spawn(move || {
             // Die Ausgabe darf den Faden nicht wechseln, darum entsteht sie erst hier.
             let mut player = Player {
@@ -218,6 +226,8 @@ impl Engine {
                 speed: 1.0,
                 prefer: Prefer::default(),
                 meter: Meter::new(shared),
+                screen: shown,
+                sent: 0,
                 sleep: None,
                 state: Snapshot::default(),
                 speaker: None,
@@ -233,7 +243,7 @@ impl Engine {
             player.tidy();
             player.run(&commands);
         });
-        Engine { commands: Some(send), pulse, thread: Some(thread) }
+        Engine { commands: Some(send), pulse, screen, thread: Some(thread) }
     }
 
     pub fn send(&self, command: Command) {
@@ -282,6 +292,10 @@ struct Player<C, O> {
     speed: f64,
     prefer: Prefer,
     meter: Meter,
+    /// Wo das Fenster die Bilder eines Videos holt.
+    screen: Screen,
+    /// So viele Werte je Kanal bekam der jetzige Lautsprecher.
+    sent: u64,
     sleep: Option<Instant>,
     state: Snapshot,
     speaker: Option<Box<dyn Speaker>>,
@@ -346,6 +360,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
         match command {
             Command::Play(station) => self.begin(Source::Station(station)),
             Command::Episode(clip) => self.begin(Source::Clip(clip)),
+            Command::Watch(film) => self.watch(film),
             Command::Seek(seconds) => self.seek(f64::from(seconds)),
             Command::Speed(speed) => {
                 self.speed = f64::from(speed.clamp(0.5, 3.0));
@@ -413,11 +428,29 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
             }
             Command::Wake(station) => self.wake(station),
             Command::Together(partner) => {
+                // Das andere Gerät bekommt nur den Ton; er kommt dann besser aus der Folge selbst.
+                self.watch(String::new());
                 self.partner = partner;
                 // Der Lautsprecher kommt neu, mit oder ohne Vorsprung.
                 self.speaker = None;
                 self.searched = None;
             }
+        }
+    }
+
+    /// Wechselt an derselben Stelle zwischen Ton und Video.
+    fn watch(&mut self, film: String) {
+        let Some(Source::Clip(clip)) = &self.source else { return };
+        if clip.film == film || self.away.is_some() || (!film.is_empty() && self.partner.is_some()) {
+            return;
+        }
+        let paused = self.state.phase == Phase::Paused;
+        let from = self.episode.as_ref().map_or(clip.from, |episode| episode.voice.position);
+        let clip = Clip { film, from, thrifty: self.prefer.thrifty, ..(**clip).clone() };
+        self.begin(Source::Clip(Box::new(clip)));
+        // Wer das Video öffnet, will es sehen; wer es angehalten verlässt, will Ruhe.
+        if paused && self.state.film.is_empty() {
+            self.pause();
         }
     }
 
@@ -475,6 +508,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
             station,
             position: clip.map_or(0, |clip| clip.from as u32),
             clip: clip.map(|clip| clip.url.clone()),
+            film: clip.map(|clip| clip.film.clone()).unwrap_or_default(),
             recorded: self.state.recorded.take(),
             sleep: self.state.sleep,
             cast: self.state.cast.take(),
@@ -491,7 +525,12 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
                     let (agent, thrifty) = (self.agent.clone(), self.prefer.thrifty);
                     std::thread::spawn(move || stream::load(&agent, &station, thrifty, &tape));
                 }
-                Source::Clip(clip) => self.episode = Some(Episode::start(&self.agent, *clip, self.speed)),
+                Source::Clip(clip) => {
+                    if !clip.film.is_empty() {
+                        self.screen.start(clip.from);
+                    }
+                    self.episode = Some(Episode::start(&self.agent, *clip, self.speed, &self.screen));
+                }
             }
         }
         self.publish();
@@ -507,6 +546,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
         let mut source = self.source.clone();
         if let (Some(Source::Clip(clip)), Some(place)) = (&mut source, place) {
             clip.from = place;
+            clip.film.clear();
         }
         // Vorrat und Aufnahme gehören zum Stream auf dem Computer.
         self.leave();
@@ -560,6 +600,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
         self.finish();
         self.track = None;
         self.episode = None;
+        self.screen.stop();
         self.source = None;
         self.bell = None;
         self.alarm = None;
@@ -584,7 +625,8 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
             return away.seek(seconds);
         }
         let Some(episode) = &mut self.episode else { return };
-        episode.seek(seconds);
+        let at = episode.seek(seconds);
+        self.screen.seek(at);
         // Was noch in der Ausgabe liegt, klänge nach dem Sprung nach.
         self.speaker = None;
         self.searched = None;
@@ -593,6 +635,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
     fn pause(&mut self) {
         if let Some(episode) = &mut self.episode {
             episode.paused = true;
+            self.screen.freeze();
         }
         // Wer den Wecker anhält, ist wach; der Vorrat muss nicht weiterladen.
         if self.alarm.is_some() {
@@ -715,17 +758,24 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
     /// Schiebt so viel Ton weiter, wie die Ausgabe gerade nimmt.
     fn pump(&mut self) {
         let paused = self.track.as_ref().is_some_and(|t| t.paused.is_some()) || self.episode.as_ref().is_some_and(|e| e.paused);
+        if self.screen.failed() {
+            self.watch(String::new());
+        }
         if paused || !self.sounding() || !self.listen() {
             return;
         }
         loop {
             let Some(speaker) = &mut self.speaker else { return };
             let Some(voice) = voice(&mut self.track, &mut self.episode, &mut self.bell) else { return };
-            if !voice.drain(speaker.as_mut(), &mut self.meter) {
+            let rate = speaker.rate();
+            let done = voice.drain(speaker.as_mut(), &mut self.meter, &mut self.sent);
+            if self.episode.is_some() {
+                self.keep_time();
+            }
+            if !done {
                 return;
             }
-            let rate = speaker.rate();
-            let flow = if self.track.as_mut().is_some_and(|t| t.saving(self.prefer.buffer)) {
+            let flow = if self.track.as_mut().is_some_and(|t| t.saving(self.prefer.buffer)) || self.screen.holds() {
                 Flow::Dry
             } else {
                 let Some(voice) = self::voice(&mut self.track, &mut self.episode, &mut self.bell) else { return };
@@ -750,6 +800,21 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
                 Flow::Gone => return self.stop(),
             }
         }
+    }
+
+    /// Sagt dem Bild, welche Stelle gerade klingt. Nur der Lautsprecher weiss, wie lange sein Vorrat noch reicht.
+    fn keep_time(&self) {
+        let (Some(speaker), Some(episode)) = (&self.speaker, &self.episode) else { return };
+        let Some((frame, at)) = speaker.heard() else { return };
+        // Vor dem ersten Ton liefe die Uhr sonst schon los.
+        if self.sent == 0 {
+            return;
+        }
+        let rate = speaker.rate();
+        let wait = Duration::from_secs_f64(self.sent.saturating_sub(frame) as f64 / f64::from(rate));
+        // Kommt nichts nach, steht auch das Bild.
+        let speed = if self.sent > frame { self.speed } else { 0.0 };
+        self.screen.follow(at + wait, episode.voice.position - episode.voice.behind(rate), speed);
     }
 
     /// Es kommt nichts nach: Ist das hörbar, und liegt es am Netz?
@@ -777,6 +842,10 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
 
     /// Die Folge ist aus.
     fn end(&mut self, over: Over) {
+        // Geht nur das Video nicht, bleibt der Ton.
+        if over == Over::Broken && !self.state.film.is_empty() {
+            return self.watch(String::new());
+        }
         self.leave();
         self.sleep = None;
         self.balance();
@@ -837,6 +906,7 @@ impl<C: FnMut(Snapshot), O: FnMut(Volume, f32) -> Option<Box<dyn Speaker>>> Play
             return false;
         }
         self.searched = Some(Instant::now());
+        self.sent = 0;
         self.speaker = match &self.partner {
             Some(partner) => (self.open)(self.volume.clone(), LEAD).map(|local| Box::new(Pair::new(local, partner.clone())) as Box<dyn Speaker>),
             None => (self.open)(self.volume.clone(), SECONDS),

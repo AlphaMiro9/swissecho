@@ -19,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings.Global
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
@@ -209,6 +210,9 @@ class Devices(private val app: App) : SyncHost {
     /** Was auf welchem Gerät zu hören ist, solange zwei spielen; sonst null. */
     var side by mutableStateOf<DuetSide?>(null)
         private set
+    /** So viele Millisekunden früher als der Computer spielt das Handy. */
+    var shift by mutableIntStateOf(0)
+        private set
     private var duet: SyncDuet? = null
 
     /** Spielt mit diesem Computer zugleich. */
@@ -217,6 +221,11 @@ class Devices(private val app: App) : SyncHost {
     fun choose(side: DuetSide) {
         this.side = side
         duet?.side(side)
+    }
+
+    fun move(millis: Int) {
+        shift = millis
+        duet?.shift(millis)
     }
 
     override fun together(duet: SyncDuet) {
@@ -232,6 +241,7 @@ class Devices(private val app: App) : SyncHost {
         main.post {
             if (side == null) return@post
             side = now.side
+            shift = now.shift
             onPlayingThere?.invoke(now)
         }
     }

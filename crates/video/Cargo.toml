@@ -1,0 +1,12 @@
+[package]
+name = "swissecho-video"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Bild von SwissEcho auf dem Computer: trennen und entschlüsseln. Ohne Netz und ohne Fenster"
+
+[dependencies]
+# Der Quelltext von Cisco steckt im Baustein und wird mitgebaut; mit nasm im Pfad rechnet er mehrfach schneller.
+openh264 = "0.9"
+swissecho-audio = { path = "../audio" }
+symphonia = { version = "0.6", default-features = false, features = ["isomp4"] }

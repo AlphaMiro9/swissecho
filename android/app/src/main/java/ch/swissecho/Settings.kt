@@ -42,9 +42,6 @@ class Settings(context: Context) {
     var onboarded by flag("onboarded", false)
     var autoplay by flag("autoplay", false)
     var wifiOnly by flag("wifiOnly", false)
-
-    /** Den Knopf zeigen, wo es eine Folge auch als Video gibt. */
-    var videos by flag("videos", false)
     var autoUpdate by flag("autoUpdate", true)
     /** Neue Folgen abonnierter Podcasts melden. */
     var news by flag("news", true)

@@ -40,6 +40,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -200,6 +201,9 @@ fun SleepSheet(player: PlayerViewModel, close: () -> Unit) {
     }
 }
 
+/** So viele Millisekunden verschiebt ein Druck. */
+private const val SHIFT_STEP = 5
+
 /** Geräte im WLAN zum Antippen, oder zurück aufs Handy. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,6 +223,15 @@ fun CastSheet(player: PlayerViewModel, close: () -> Unit) {
                         RadioButton(side == one, null)
                         Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
                     }
+                }
+                Text(stringResource(R.string.duet_echo), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton({ devices.move(devices.shift + SHIFT_STEP) }) { Text(stringResource(R.string.duet_sooner)) }
+                    Text("${devices.shift} ms")
+                    FilledTonalButton({ devices.move(devices.shift - SHIFT_STEP) }) { Text(stringResource(R.string.duet_later)) }
                 }
                 Entry(R.drawable.ic_cast, stringResource(R.string.duet_end)) { player.castTo(null); close() }
                 return@Column

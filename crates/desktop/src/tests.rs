@@ -11,16 +11,18 @@ use swissecho_core::taste::{Kind as Taste, Moment, Profile};
 use swissecho_core::{Library, Region, Station};
 use swissecho_engine::loader::Report;
 use swissecho_engine::cast::Device;
-use swissecho_engine::{Clip, Command, Over, Phase, Remote, Snapshot};
+use swissecho_engine::{Clip, Command, Over, Phase, Picture, Remote, Screen, Snapshot};
 use swissecho_core::cast::Media;
 use swissecho_core::duet::{Side, Wish};
 use swissecho_sync::View;
 use swissecho_sync::duet::{News, Said};
 
+use crate::cinema::Film;
 use crate::peers::{Ask, Job};
 use crate::presence::Press;
 use crate::shows::{Item, Load, Place, Pod};
 use crate::state::{Action, Change, Clock, Doom, Field, Kind, Message, Popular, Row, Sheet, State, Tab, shipped};
+use crate::upgrade::Upgrade;
 use crate::view::Element;
 
 const DESK: Size = Size::new(1000.0, 700.0);
@@ -239,11 +241,38 @@ fn a_video_is_shown_only_on_request() {
     let item = Item { show: show.clone(), episode: list[0].clone() };
     list[0].video = "https://e.org/v.m3u8".into();
     state.shows.episodes.insert(show.id, Load::Ready(list));
-    assert_eq!(None, state.video(&item), "von Haus aus nicht");
-    state.update(Message::Set(Change::Videos(true)));
     assert_eq!(Some("https://e.org/v.m3u8"), state.video(&item));
-    let done = state.update(Message::Pod(Pod::Video("https://e.org/v.m3u8".into())));
-    assert!(matches!(&done[..], [Action::Engine(Command::Pause), Action::Video(url)] if url == "https://e.org/v.m3u8"));
+    // Der Knopf ist da, das Video kommt aber erst auf Wunsch.
+    pod(&mut state, Pod::Play(Box::new(item)));
+    heard(&mut state, Phase::Playing, 300, None);
+    assert!(state.cinema.is_none());
+    let done = state.update(Message::Film(Film::Open("https://e.org/v.m3u8".into())));
+    assert!(matches!(&done[..], [Action::Engine(Command::Watch(url))] if url == "https://e.org/v.m3u8"), "{done:?}");
+    // Eine Meldung von vorher schliesst es nicht.
+    heard(&mut state, Phase::Playing, 300, None);
+    assert!(state.cinema.is_some());
+    let filmed = |state: &mut State, film: &str| {
+        let now = Snapshot { film: film.into(), ..state.now.clone() };
+        state.update(Message::Now(Box::new(now)));
+    };
+    filmed(&mut state, "https://e.org/v.m3u8");
+    // Zurück geht es in zwei Schritten: aus dem Vollbild, dann zum Ton.
+    state.update(Message::Film(Film::Full));
+    assert!(state.cinema.as_ref().unwrap().full && state.face(None).watching);
+    assert!(state.update(Message::Film(Film::Back)).is_empty() && !state.cinema.as_ref().unwrap().full);
+    let done = state.update(Message::Film(Film::Back));
+    assert!(state.cinema.is_none() && matches!(&done[..], [Action::Engine(Command::Watch(url))] if url.is_empty()));
+    // Fällt das Bild aus, läuft der Ton weiter, und die App sagt es.
+    state.update(Message::Film(Film::Open("https://e.org/v.m3u8".into())));
+    filmed(&mut state, "https://e.org/v.m3u8");
+    filmed(&mut state, "");
+    assert!(state.cinema.is_none() && state.notice.is_some());
+    // Ein Sender beendet es ohne ein Wort.
+    state.notice = None;
+    state.update(Message::Film(Film::Open("https://e.org/v.m3u8".into())));
+    let id = state.stations[0].id.clone();
+    state.update(Message::Play(id));
+    assert!(state.cinema.is_none() && state.notice.is_none());
 }
 
 #[test]
@@ -878,14 +907,45 @@ fn the_alarm_costs_no_data() {
 }
 
 #[test]
-fn a_newer_version_is_mentioned_and_leads_to_the_download() {
+fn a_newer_version_is_fetched_on_request_and_only_then() {
+    let mut state = state("de");
+    let t = state.texts;
+    let label = crate::texts::fill(t.new_version, &["99.0.0"]);
+    assert!(see(&state, DESK).find(label.as_str()).is_err());
+    state.catalog.app = "99.0.0".into();
+    for tab in [Tab::Home, Tab::Settings] {
+        state.update(Message::Go(tab));
+        assert!(see(&state, DESK).find(label.as_str()).is_ok());
+    }
+    // Im Flatpak kann die App das nicht selbst.
+    assert!(matches!(&click(&mut state, DESK, t.app_update_go)[..], [Action::Open(link)] if link.ends_with("/releases/latest")));
+
+    state.parcel = Some("_amd64.deb");
+    // Auch eine neue Version kostet Daten.
+    state.library.settings.unmetered_only = true;
+    state.clock.metered = true;
+    assert!(state.update(Message::Renew).is_empty());
+    assert_eq!(state.upgrade, Upgrade::Idle);
+    state.clock.metered = false;
+    assert!(matches!(&click(&mut state, DESK, t.app_update_go)[..], [Action::Renew("_amd64.deb")]));
+    assert!(state.update(Message::Renew).is_empty(), "läuft schon");
+    assert!(matches!(&click(&mut state, DESK, t.cancel)[..], [Action::KeepOld]));
+    state.update(Message::Upgrade(Upgrade::Failed));
+    assert!(matches!(&click(&mut state, DESK, t.retry)[..], [Action::Renew(_)]));
+    state.update(Message::Upgrade(Upgrade::Ready));
+    assert!(matches!(&click(&mut state, DESK, t.restart)[..], [Action::Restart]));
+}
+
+#[test]
+fn donations_open_the_page_or_copy_the_address() {
     let mut state = state("de");
     state.update(Message::Go(Tab::Settings));
-    let label = crate::texts::fill(state.texts.new_version, &["99.0.0"]);
-    assert!(draw(state.view(), Size::new(360.0, 3000.0)).find(label.as_str()).is_err());
-    state.catalog.app = "99.0.0".into();
-    let done = click(&mut state, Size::new(360.0, 3000.0), &label);
-    assert!(matches!(&done[..], [Action::Open(link)] if link.ends_with("/releases/latest")));
+    let tall = Size::new(360.0, 4000.0);
+    assert!(draw(state.view(), tall).find(state.texts.donate).is_ok());
+    let done = click(&mut state, tall, "Buy Me a Coffee");
+    assert!(matches!(&done[..], [Action::Open(link)] if link == "https://buymeacoffee.com/alphamiro"));
+    let done = state.update(Message::Copy(swissecho_core::support::LIGHTNING.into()));
+    assert!(matches!(&done[..], [Action::Copy(address)] if address == "m.g@cake.cash"));
 }
 
 fn away(level: f32, fixed: bool) -> Option<Remote> {
@@ -983,6 +1043,14 @@ fn bilder() {
                 state.update(Message::MapSearch("zürich".into()));
             }
             "einstellungen" => drop(state.update(Message::Go(Tab::Settings))),
+            "neu" | "neulaedt" | "spenden" => {
+                state.catalog.app = "1.3.0".into();
+                state.parcel = Some("_amd64.deb");
+                if look != "neu" {
+                    state.update(Message::Go(Tab::Settings));
+                    state.upgrade = Upgrade::Loading(0.4);
+                }
+            }
             "einrichtung" => state.library.settings.onboarded = false,
             "einrichtung2" => {
                 state.library.settings.onboarded = false;
@@ -1039,7 +1107,7 @@ fn bilder() {
                 (1..9).for_each(|i| state.library.toggle_saved(Played { time: NOW - i * 9 * HOUR, station: "Radio Swiss Pop".into(), title: format!("Interpret {i} - Lied") }));
                 sheet(&mut state, Sheet::Titles(true));
             }
-            "podcasts" | "thema" | "podcast" | "posteingang" | "folge" | "shownotes" | "tempo" | "sendung" => {
+            "podcasts" | "thema" | "podcast" | "posteingang" | "folge" | "video" | "shownotes" | "tempo" | "sendung" => {
                 for i in 0..30 {
                     let color = [(i * 37 % 256) as u8, (i * 91 % 200) as u8, 140];
                     let mut data = std::io::Cursor::new(Vec::new());
@@ -1070,8 +1138,15 @@ fn bilder() {
                     }
                     "folge" => {
                         state.open = true;
-                        state.library.settings.videos = true;
                         state.clip.as_mut().unwrap().episode.video = "https://e.org/v.m3u8".into();
+                    }
+                    "video" => {
+                        let (width, height) = (640, 360);
+                        let light = (0..width * height).map(|i| 40 + ((i % width) / 4 + (i / width) / 8) as u8);
+                        let tone = |by: usize| (0..width * height / 4).map(move |i| 90 + ((i / by) % 70) as u8);
+                        let planes = light.chain(tone(1)).chain(tone(width / 2)).collect();
+                        state.screen = Screen::still(Picture { time: 0.0, width: width as u32, height: height as u32, planes });
+                        state.update(Message::Film(Film::Open("https://e.org/v.m3u8".into())));
                     }
                     "shownotes" => drop(pod(&mut state, Pod::Notes(item(0, 0)))),
                     "tempo" => sheet(&mut state, Sheet::Speed),
@@ -1092,7 +1167,7 @@ fn bilder() {
         }
         state
     };
-    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "gekoppelt", "vorschlag", "verbunden", "trennen", "eingeklappt", "schmal", "breit", "laden", "ladenkarte"];
+    let looks = ["start", "kacheln", "liste", "favoriten", "karte", "kartensuche", "einstellungen", "neu", "neulaedt", "spenden", "einrichtung", "einrichtung2", "player", "aufnahme", "menu", "klang", "titel", "fehlt", "kanton", "podcasts", "thema", "podcast", "posteingang", "folge", "video", "shownotes", "tempo", "sendung", "geraete", "suche", "fern", "wecker", "laeutet", "verbinden", "gekoppelt", "vorschlag", "verbunden", "trennen", "eingeklappt", "schmal", "breit", "laden", "ladenkarte"];
     // Mit BILDER="start,player" nur diese.
     let wish = std::env::var("BILDER").unwrap_or_default();
     let looks: Vec<_> = looks.into_iter().filter(|look| wish.is_empty() || wish.split(',').any(|w| w == *look)).collect();
@@ -1104,8 +1179,8 @@ fn bilder() {
                     for look in part {
                         for (width, height) in [(360.0, 640.0), (800.0, 600.0), (1240.0, 800.0)] {
                             let state = build(look);
-                            // Der Abschnitt «Geräte» steht weit unten.
-                            let height = if *look == "verbunden" { 2300.0 } else { height };
+                            // Diese Abschnitte stehen weit unten.
+                            let height = if ["verbunden", "spenden"].contains(look) { 2900.0 } else { height };
                             let theme = if mode == "hell" { cosmic::Theme::light() } else { cosmic::Theme::dark() };
                             let picture = draw(state.view(), Size::new(width, height)).snapshot(&theme).unwrap();
                             assert!(picture.matches_image(to.join(format!("{look}-{mode}-{width}"))).unwrap());

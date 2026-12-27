@@ -1,11 +1,12 @@
 //! Computer und Handy spielen zugleich. Der Ton kommt vom Computer; das Handy sagt, was es möchte, und bekommt gezeigt, was läuft.
 use std::sync::Arc;
 
-use cosmic::widget::{column, text};
+use cosmic::iced::Alignment;
+use cosmic::widget::{button, column, row, text};
 use cosmic::theme;
 use swissecho_core::Station;
 use swissecho_core::cast::{Media, Phase as There};
-use swissecho_core::duet::{Now, Side, Wish};
+use swissecho_core::duet::{MOST, Now, Side, Wish};
 use swissecho_core::library::Started;
 use swissecho_core::playback::addresses;
 use swissecho_engine::{Command, Partner, Phase};
@@ -20,6 +21,8 @@ use crate::view::{Element, icons};
 
 /// Eine Stelle, die von selbst weiterläuft, ist keine Neuigkeit; erst ab so vielen Sekunden Abweichung.
 const LEAP: f64 = 2.0;
+/// So viele Millisekunden verschiebt ein Druck.
+const STEP: i32 = 5;
 
 pub struct Together {
     pub line: Arc<Duet>,
@@ -30,7 +33,8 @@ pub struct Together {
 impl State {
     fn partner(&self, line: &Arc<Duet>) -> Command {
         let send = line.clone();
-        Command::Together(Some(Partner { side: self.settings().side, since: line.since(), send: Arc::new(move |piece| send.send(&piece)) }))
+        line.shift(self.settings().shift);
+        Command::Together(Some(Partner { side: self.settings().side, since: line.since(), send: Arc::new(move |piece| send.send(piece)) }))
     }
 
     pub fn duet(&mut self, news: News) -> Vec<Action> {
@@ -80,6 +84,16 @@ impl State {
         self.duet.as_ref().map(|duet| Action::Engine(self.partner(&duet.line))).into_iter().collect()
     }
 
+    /// Verschiebt das Handy gegen den Computer. Das wirkt in der laufenden Wiedergabe, damit man es hört.
+    pub fn choose_shift(&mut self, millis: i32) {
+        let millis = millis.clamp(-MOST, MOST);
+        self.library.settings.shift = millis;
+        self.changed = true;
+        if let Some(duet) = &self.duet {
+            duet.line.shift(millis);
+        }
+    }
+
     /// Tut, was am Handy gedrückt wurde.
     fn grant(&mut self, wish: Wish) -> Vec<Action> {
         match wish {
@@ -102,6 +116,10 @@ impl State {
             Wish::Seek(at) if self.clip.is_some() => vec![Action::Engine(Command::Seek(at as f32))],
             Wish::Speed(speed) => vec![Action::Engine(Command::Speed(speed as f32))],
             Wish::Side(side) => self.choose_side(side),
+            Wish::Shift(millis) => {
+                self.choose_shift(millis);
+                Vec::new()
+            }
             Wish::Resume | Wish::Seek(_) => Vec::new(),
         }
     }
@@ -121,7 +139,7 @@ impl State {
             Phase::Playing => There::Playing,
             Phase::Paused => There::Paused,
         };
-        Now { media, phase, position: f64::from(now.position), duration: f64::from(now.duration), side: self.settings().side }
+        Now { media, phase, position: f64::from(now.position), duration: f64::from(now.duration), side: self.settings().side, shift: self.settings().shift }
     }
 
     /// Hält das Handy auf dem Stand des Computers.
@@ -145,10 +163,18 @@ impl State {
         let t = self.texts;
         let side = self.settings().side;
         let sides = [(Side::Both, t.duet_both), (Side::Left, t.duet_left), (Side::Right, t.duet_right)];
-        let mut list = column::with_capacity(5).spacing(theme::spacing().space_xs).push(text::body(t.duet_text));
+        let mut list = column::with_capacity(7).spacing(theme::spacing().space_xs).push(text::body(t.duet_text));
         for (one, label) in sides {
             list = list.push(chip(label, one == side, Message::Side(one)));
         }
+        let shift = self.settings().shift;
+        let row = row::with_capacity(3)
+            .spacing(theme::spacing().space_s)
+            .align_y(Alignment::Center)
+            .push(button::standard(t.duet_sooner).on_press(Message::Sooner(shift + STEP)))
+            .push(text::body(format!("{shift} ms")))
+            .push(button::standard(t.duet_later).on_press(Message::Sooner(shift - STEP)));
+        list = list.push(text::body(t.duet_echo)).push(row.wrap());
         list.push(entry(icons::CAST, t.duet_end, Message::Together(None))).into()
     }
 }

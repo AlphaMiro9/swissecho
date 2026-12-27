@@ -26,8 +26,6 @@
     <string name="section_playback">Lecture</string>
     <string name="autoplay">Reprendre au démarrage</string>
     <string name="wifi_only">Diffuser en Wi-Fi uniquement</string>
-    <string name="videos">Afficher les vidéos des podcasts</string>
-    <string name="videos_text">Certains podcasts existent aussi en vidéo. Le bouton apparaît alors dans le lecteur. Les vidéos consomment beaucoup plus de données.</string>
     <string name="video">Regarder en vidéo</string>
     <string name="buffer">Tampon</string>
     <string name="buffer_fast">Rapide</string>
@@ -242,6 +240,9 @@
     <string name="duet_both">Les deux jouent tout</string>
     <string name="duet_left">Téléphone à gauche, ordinateur à droite</string>
     <string name="duet_right">Ordinateur à gauche, téléphone à droite</string>
+    <string name="duet_echo">Il y a de l’écho ? Décale le téléphone jusqu’à ce que les deux sonnent comme un seul.</string>
+    <string name="duet_sooner">Téléphone plus tôt</string>
+    <string name="duet_later">Téléphone plus tard</string>
     <string name="duet_end">Jouer à nouveau séparément</string>
     <string name="duet_ended">%s ne joue plus avec</string>
     <string name="duet_failed">%s est injoignable pour le moment. Les deux ont besoin du même Wi-Fi, et SwissEcho doit y être ouvert.</string>
@@ -287,5 +288,15 @@
     <string name="pair_no">Non merci</string>
     <string name="pair_hint">Tu le retrouves plus tard dans les réglages, sous «Appareils».</string>
     <string name="new_version">La version %1$s est là</string>
-    <string name="new_version_text">Voir et télécharger sur GitHub</string>
+    <string name="app_update_store">Ouvrir %1$s</string>
+    <string name="app_update_go">Mettre à jour</string>
+    <string name="app_update_loading">Chargement …</string>
+    <string name="app_update_installing">Vérification et installation …</string>
+    <string name="app_update_failed">Ça n\'a pas marché. Vérifie la connexion et réessaie.</string>
+    <string name="app_update_permission">Pour que SwissEcho puisse se mettre à jour, tu dois l\'autoriser une fois.</string>
+    <string name="allow">Autoriser</string>
+    <string name="donate">Soutenir SwissEcho</string>
+    <string name="donate_text">SwissEcho est gratuit, sans publicité ni pistage. Si l\'app te plaît, un petit don aide à la développer. Merci !</string>
+    <string name="donate_copy">Copier l\'adresse</string>
+    <string name="copied">Copié</string>
 </resources>

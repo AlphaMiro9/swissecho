@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -17,6 +19,8 @@ use zbus::zvariant::{ObjectPath, OwnedFd, OwnedValue, Value};
 
 use crate::presence::{Face, Now, Press, menu, symbol};
 
+/// Hier liegt die App, wenn sie als `.deb` eingerichtet ist.
+const PROGRAM: &str = "/usr/bin/swissecho";
 /// Antwortet ein Dienst nicht, geht es ohne ihn weiter.
 const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -61,6 +65,29 @@ pub fn json() -> FileFilter {
     FileFilter::new("SwissEcho").glob("*.json")
 }
 
+/// Womit die App sich selbst erneuern kann. Ein Flatpak darf das nicht, und was jemand selbst gebaut hat, bleibt in Ruhe.
+pub fn parcel() -> Option<&'static str> {
+    let own = std::env::current_exe().is_ok_and(|path| path == Path::new(PROGRAM));
+    (cfg!(target_arch = "x86_64") && own && Path::new("/var/lib/dpkg/info/swissecho.list").exists()).then_some("_amd64.deb")
+}
+
+/// Richtet das geladene Paket ein; das Passwort fragt das System. `false` heisst: Der Nutzer wollte doch nicht.
+pub fn install(package: &Path) -> Result<bool, String> {
+    let done = Command::new("pkexec").args(["apt-get", "install", "-y"]).arg(package).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+    match done.code() {
+        Some(0) => Ok(true),
+        // So meldet pkexec ein geschlossenes Fenster; 127 heisst falsches Passwort oder kein Recht.
+        Some(126) => Ok(false),
+        _ => Err(format!("apt-get: {done}")),
+    }
+}
+
+/// Startet die neue Version, sobald diese hier beendet ist; vorher holte der neue Start nur das alte Fenster nach vorn.
+pub fn restart() -> std::io::Result<()> {
+    let wait = "while kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; exec \"$1\"";
+    Command::new("sh").args(["-c", wait, &std::process::id().to_string(), PROGRAM]).stdin(Stdio::null()).process_group(0).spawn().map(drop)
+}
+
 /// Ob das Netz Daten kostet; ohne NetworkManager gilt nein.
 pub fn metered() -> bool {
     static BUS: LazyLock<Option<Connection>> = LazyLock::new(|| Builder::system().ok()?.method_timeout(PATIENCE).build().ok());
@@ -98,7 +125,7 @@ pub fn present(face: watch::Receiver<Face>, press: UnboundedSender<Press>) {
                     tracing::warn!("Medientasten: {e}");
                 }
             };
-            cosmic::iced::futures::future::join3(keys, tray(face.clone(), press.clone()), awake(face.clone())).await;
+            cosmic::iced::futures::future::join4(keys, tray(face.clone(), press.clone()), awake(face.clone()), bright(face.clone())).await;
         });
     });
 }
@@ -406,6 +433,26 @@ async fn awake(mut face: watch::Receiver<Face>) {
             return;
         }
     }
+}
+
+/// Hält den Bildschirm hell, solange ein Video läuft.
+async fn bright(mut face: watch::Receiver<Face>) {
+    loop {
+        let wanted = face.borrow_and_update().watching;
+        // Die Bitte gilt, solange diese Verbindung offen ist.
+        let _held = if wanted { ask_bright().await.inspect_err(|e| tracing::info!("Bildschirm hell halten: {e}")).ok() } else { None };
+        if face.wait_for(|face| face.watching != wanted).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn ask_bright() -> zbus::Result<zbus::Connection> {
+    // Eine eigene Verbindung; an der gemeinsamen hinge die Bitte, bis die App endet.
+    let bus = zbus::connection::Builder::session()?.build().await?;
+    let saver = "org.freedesktop.ScreenSaver";
+    bus.call_method(Some(saver), "/org/freedesktop/ScreenSaver", Some(saver), "Inhibit", &("SwissEcho", "Video")).await?;
+    Ok(bus)
 }
 
 /// Solange der Rückgabewert lebt, schläft der Computer nicht von selbst ein.

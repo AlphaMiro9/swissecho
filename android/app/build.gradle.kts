@@ -51,10 +51,12 @@ android {
         // Eigene Kennung: Tests und Entwicklung berühren die installierte App nicht.
         debug {
             applicationIdSuffix = ".debug"
+            manifestPlaceholders["name"] = "SwissEcho Test"
             // Der Emulator braucht x86_64; auf Handys wäre das nur Ballast.
             ndk { abiFilters += "x86_64" }
         }
         release {
+            manifestPlaceholders["name"] = "SwissEcho"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -65,6 +67,7 @@ android {
         create("benchmark") {
             initWith(getByName("release"))
             applicationIdSuffix = ".bench"
+            manifestPlaceholders["name"] = "SwissEcho Test"
             matchingFallbacks += "release"
             signingConfig = signingConfigs.getByName("debug")
             // Für das Startprofil müssen die Namen im Code lesbar bleiben.

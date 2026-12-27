@@ -511,8 +511,8 @@ private fun Extras(player: PlayerViewModel, repository: Repository, onSleep: () 
             if (entry != null) value = Programme.details(entry.url, entry.title, entry.showId, !(context.settings.wifiOnly && context.metered))
         }
         val notes = details?.notes.orEmpty()
-        // Nur auf Wunsch, und nur solange der Ton aus diesem Handy kommt.
-        val video = details?.video.orEmpty().takeIf { context.settings.videos && player.castName.isEmpty() }.orEmpty()
+        // Nur solange der Ton aus diesem Handy kommt.
+        val video = details?.video.orEmpty().takeIf { player.castName.isEmpty() }.orEmpty()
         var reading by rememberSaveable { mutableStateOf(false) }
         if (reading && entry != null && notes.isNotBlank()) NotesSheet(entry.title, 0, notes) { reading = false }
         val count = (if (radio || entry != null) 3 else 2) + (if (notes.isNotBlank()) 1 else 0) + if (video.isNotEmpty()) 1 else 0

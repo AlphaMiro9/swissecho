@@ -26,8 +26,6 @@
     <string name="section_playback">Reproducziun</string>
     <string name="autoplay">Cuntinuar cun avrir l\'app</string>
     <string name="wifi_only">Mo cun WLAN</string>
-    <string name="videos">Mussar videos da podcasts</string>
-    <string name="videos_text">Tscherts podcasts datti era sco video. Il buttun cumpara lura en il player. Videos dovran bler dapli datas.</string>
     <string name="video">Guardar sco video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Svelt</string>
@@ -242,6 +240,9 @@
     <string name="duet_both">Omadus sunan tut</string>
     <string name="duet_left">Telefonin a sanestra, computer a dretga</string>
     <string name="duet_right">Computer a sanestra, telefonin a dretga</string>
+    <string name="duet_echo">Datti in eco? Sposta il telefonin enfin ch’omadus sunan sco in sulet.</string>
+    <string name="duet_sooner">Telefonin pli baud</string>
+    <string name="duet_later">Telefonin pli tard</string>
     <string name="duet_end">Sunar puspè mintgin per sasez</string>
     <string name="duet_ended">%s na suna betg pli cun</string>
     <string name="duet_failed">%s n’è actualmain betg cuntanschibel. Omadus dovran la medema rait WLAN, e SwissEcho sto esser avert là.</string>
@@ -287,5 +288,15 @@
     <string name="pair_no">Na, grazia</string>
     <string name="pair_hint">Ti chattas quai pli tard en ils parameters sut «Apparats».</string>
     <string name="new_version">La versiun %1$s è qua</string>
-    <string name="new_version_text">Guardar e chargiar giu sin GitHub</string>
+    <string name="app_update_store">Avrir %1$s</string>
+    <string name="app_update_go">Actualisar</string>
+    <string name="app_update_loading">Vegn chargià …</string>
+    <string name="app_update_installing">Vegn controllà ed installà …</string>
+    <string name="app_update_failed">Quai n\'ha betg funcziunà. Controllescha la connexiun ed emprova anc ina giada.</string>
+    <string name="app_update_permission">Per che SwissEcho possia s\'actualisar sezza, stos ti permetter quai ina giada.</string>
+    <string name="allow">Permetter</string>
+    <string name="donate">Sustegnair SwissEcho</string>
+    <string name="donate_text">SwissEcho è gratuita, senza reclama e senza tracking. Sche l\'app ta plascha, gida ina pitschna donaziun a la sviluppar vinavant. Grazia!</string>
+    <string name="donate_copy">Copiar l\'adressa</string>
+    <string name="copied">Copià</string>
 </resources>

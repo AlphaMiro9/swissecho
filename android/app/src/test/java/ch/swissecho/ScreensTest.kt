@@ -264,6 +264,32 @@ open class ScreensTest {
         shot("16-einstellungen-sender")
     }
 
+    /** Eine neue Version auf der Startseite und in den Einstellungen, und die Spenden. */
+    @Test
+    fun newVersion() {
+        val json = rule.activity.assets.open("catalog.json").bufferedReader().use { it.readText() }
+        fun step(value: AppUpdate.State) = rule.runOnUiThread {
+            val field = AppUpdate::class.java.getDeclaredField("state\$delegate").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (field.get(AppUpdate) as androidx.compose.runtime.MutableState<Any?>).value = value
+        }
+        val newer = uniffi.swissecho.Catalog(org.json.JSONObject(json).put("app", "9.9.9").toString())
+        Repository::class.java.getDeclaredField("catalog").apply { isAccessible = true }.set(rule.activity.repository, newer)
+        rule.runOnUiThread { rule.activity.settings.onboarded = true; rule.activity.settings.pairingOffered = true }
+        shot("19-neu")
+        step(AppUpdate.State.NeedsPermission)
+        shot("19-neu-erlaubnis")
+        rule.onNodeWithTag("home").performScrollToNode(androidx.compose.ui.test.hasContentDescription(text(R.string.settings)))
+        tab(R.string.settings)
+        step(AppUpdate.State.Loading(0.4f))
+        shot("19-neu-laedt")
+        step(AppUpdate.State.Failed)
+        shot("19-neu-fehler")
+        step(AppUpdate.State.Idle)
+        rule.onNodeWithText(text(R.string.about)).performScrollTo()
+        shot("19-spenden")
+    }
+
     /** Der Abgleich mit dem Computer, ohne dass wirklich einer da ist. */
     @Test
     fun devices() {

@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use windows::UI::ViewManagement::UISettings;
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::Threading::{CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
 use windows::core::{HSTRING, PCWSTR, w};
@@ -38,6 +39,21 @@ pub struct Start;
 const KNOCK: PCWSTR = w!("Local\\ch.swissecho.SwissEcho");
 /// So oft schaut der Faden des Symbols nach Neuem.
 const LOOK: Duration = Duration::from_millis(100);
+
+/// Womit die App sich selbst erneuern kann: nur, wenn unser Installationsprogramm sie eingerichtet hat.
+pub fn parcel() -> Option<&'static str> {
+    let own = std::env::current_exe().is_ok_and(|path| path.with_file_name("unins000.exe").exists());
+    own.then_some("-Windows.exe")
+}
+
+/// Startet das Installationsprogramm. Es beendet diese App selbst und öffnet die neue; zurück kommt nur, wer abbricht.
+pub fn install(package: &Path) -> Result<bool, String> {
+    Command::new(package).status().map(|done| done.success()).map_err(|e| e.to_string())
+}
+
+pub fn restart() -> std::io::Result<()> {
+    Command::new(std::env::current_exe()?).spawn().map(drop)
+}
 
 /// Ein zweiter Start holt das laufende Fenster nach vorn.
 pub fn run<A: Application<Flags = Start>>(settings: Settings) -> cosmic::iced::Result {
@@ -136,9 +152,11 @@ fn serve(mut face: watch::Receiver<Face>, keys: Option<&Keys>, tray: Option<&Tra
             }
         }
         let new = face.borrow_and_update().clone();
-        if old.as_ref().is_none_or(|old| old.awake != new.awake) {
-            // SAFETY: setzt nur einen Wunsch für diesen Faden. Der Bildschirm darf dunkel werden.
-            unsafe { SetThreadExecutionState(if new.awake { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+        if old.as_ref().is_none_or(|old| (old.awake, old.watching) != (new.awake, new.watching)) {
+            let system = if new.awake { ES_SYSTEM_REQUIRED } else { Default::default() };
+            let light = if new.watching { ES_DISPLAY_REQUIRED } else { Default::default() };
+            // SAFETY: setzt nur einen Wunsch für diesen Faden.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS | system | light) };
         }
         if let Some(keys) = keys
             && let Err(e) = keys.show(old.as_ref(), &new)

@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 swissecho-audio = { path = "../audio" }
 swissecho-core = { path = "../core" }
+swissecho-video = { path = "../video" }
 tracing = "0.1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"

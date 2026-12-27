@@ -26,8 +26,6 @@
     <string name="section_playback">Playback</string>
     <string name="autoplay">Resume on app start</string>
     <string name="wifi_only">Stream on Wi-Fi only</string>
-    <string name="videos">Show podcast videos</string>
-    <string name="videos_text">Some podcasts can also be watched. The button then appears in the player. Videos use a lot more data.</string>
     <string name="video">Watch the video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Fast</string>
@@ -243,6 +241,9 @@
     <string name="duet_both">Both play everything</string>
     <string name="duet_left">Phone left, computer right</string>
     <string name="duet_right">Computer left, phone right</string>
+    <string name="duet_echo">Is there an echo? Shift the phone until both sound as one.</string>
+    <string name="duet_sooner">Phone earlier</string>
+    <string name="duet_later">Phone later</string>
     <string name="duet_end">Stop playing together</string>
     <string name="duet_ended">%s is no longer playing along</string>
     <string name="duet_failed">%s can’t be reached right now. Both need the same Wi-Fi, and SwissEcho must be open there.</string>
@@ -288,5 +289,15 @@
     <string name="pair_no">No thanks</string>
     <string name="pair_hint">You will find it later in the settings under “Devices”.</string>
     <string name="new_version">Version %1$s is here</string>
-    <string name="new_version_text">View and download on GitHub</string>
+    <string name="app_update_store">Open %1$s</string>
+    <string name="app_update_go">Update</string>
+    <string name="app_update_loading">Downloading …</string>
+    <string name="app_update_installing">Checking and installing …</string>
+    <string name="app_update_failed">That didn\'t work. Check your connection and try again.</string>
+    <string name="app_update_permission">For SwissEcho to update itself, you need to allow it once.</string>
+    <string name="allow">Allow</string>
+    <string name="donate">Support SwissEcho</string>
+    <string name="donate_text">SwissEcho is free, with no ads and no tracking. If you like the app, a small donation helps keep it going. Thank you!</string>
+    <string name="donate_copy">Copy address</string>
+    <string name="copied">Copied</string>
 </resources>

@@ -83,6 +83,9 @@ impl Speaker for Ear {
         self.taken += n;
         n
     }
+    fn heard(&self) -> Option<(u64, Instant)> {
+        Some((((self.start.elapsed().as_secs_f64() * 48_000.0) as u64).min(self.taken as u64 / 2), Instant::now()))
+    }
 }
 
 /// Der ganze Katalog, viele zugleich und ohne Lautsprecher. Dauert rund eine Minute.
@@ -171,6 +174,57 @@ fn popular_episodes_play_and_jump() {
     });
     let failed = failed.into_inner().unwrap();
     assert!(failed.len() <= 2, "{failed:#?}");
+}
+
+/// Echte Videos zu Podcasts: Bild und Ton kommen, auch nach einem Sprung, und bleiben zusammen.
+#[test]
+#[ignore = "braucht Netz"]
+fn podcast_videos_play_and_jump() {
+    let failed = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        // Drei Anbieter: MP4 mit Teilen einer Datei, dasselbe mit 50 Bildern je Sekunde, und MPEG-TS.
+        for name in ["Digitec Podcasts", "FORZA! podcast", "AppleInsider podcast"] {
+            let failed = &failed;
+            scope.spawn(move || {
+                let web = Podcasts::new(places().cache);
+                let found = web.search(name).unwrap_or_default().into_iter().next().and_then(|show| web.episodes(&show));
+                let Some(url) = found.and_then(|(_, list)| list.iter().find(|e| !e.video.is_empty()).map(|e| e.video.clone())) else {
+                    return failed.lock().unwrap().push(format!("{name}: kein Video"));
+                };
+                let (send, states) = channel();
+                let speaker = |_, _| Some(Box::new(Ear { start: Instant::now(), taken: 0 }) as Box<dyn Speaker>);
+                let engine = Engine::with(places(), move |state| drop(send.send(state)), speaker);
+                let start = Instant::now();
+                engine.send(Command::Episode(Box::new(Clip { url: "https://example.org/".into(), film: url, from: 60.0, ..Default::default() })));
+                for place in [60.0, 900.0] {
+                    if place > 60.0 {
+                        engine.send(Command::Seek(place));
+                    }
+                    let (asked, mut first, mut list) = (Instant::now(), None, Vec::new());
+                    while asked.elapsed() < Duration::from_secs(14) {
+                        std::thread::sleep(Duration::from_millis(10));
+                        if let Some(picture) = engine.screen.now().filter(|p| (p.time - f64::from(place)).abs() < 14.0) {
+                            first.get_or_insert(asked.elapsed());
+                            if list.last().is_none_or(|(time, _)| *time != picture.time) {
+                                list.push((picture.time, picture.height));
+                            }
+                        }
+                    }
+                    let gap = list.windows(2).map(|w| w[1].0 - w[0].0).fold(0.0, f64::max);
+                    let state = states.try_iter().last();
+                    let position = state.as_ref().map_or(0, |s| s.position);
+                    let (last, height) = list.last().copied().unwrap_or_default();
+                    println!("{name} ab {place}: erstes Bild nach {first:?}, {} Bilder, grösste Lücke {gap:.2} s, {height}p, Bild {last:.1}, Ton {position}", list.len());
+                    if list.len() < 200 || gap > 0.3 || (last - f64::from(position)).abs() > 1.5 || state.is_some_and(|s| s.film.is_empty()) {
+                        failed.lock().unwrap().push(format!("{name} ab {place}"));
+                    }
+                }
+                println!("{name}: {:?}", start.elapsed());
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// Ein echtes Gerät im Heimnetz: Radio und Folge übernehmen, regeln und wieder am Computer weiterspielen.

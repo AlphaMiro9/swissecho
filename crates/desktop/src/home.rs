@@ -14,8 +14,9 @@ impl State {
         let favorites = self.favorites();
         let recent = self.all_of(&self.library.recent);
         let aired = self.on_air();
-        let mut list = column::with_capacity(16)
+        let mut list = column::with_capacity(17)
             .push(self.greeting())
+            .push_maybe(self.upgrade_card().map(|card| card.apply(container).padding([theme::spacing().space_s, theme::spacing().space_s, 0, theme::spacing().space_s])))
             .push_maybe(self.podcasts_first().then(|| self.news()))
             .push(heading(t.for_you))
             .push(self.cards(self.all_of(&self.suggested), Row::Suggested, false))

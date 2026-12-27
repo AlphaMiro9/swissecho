@@ -52,7 +52,7 @@ Vorschläge entstehen auf deinem Gerät und bleiben dort. Du kannst sie ansehen,
 - **Handy:** Android 8 oder neuer, 64-Bit-ARM
 - **Linux:** `.deb` für Pop!_OS und Ubuntu ab 24.04 und Debian ab 13, Flatpak für alle anderen, auch für ARM
 - **Windows:** Windows 10 oder 11, 64 Bit. Beim Einrichten warnt Windows vor einem unbekannten Herausgeber, weil unser Programm noch nicht signiert ist: «Weitere Informationen», dann «Trotzdem ausführen».
-- **Kosten:** keine. Ton braucht Daten; auf Wunsch spielt SwissEcho nur über WLAN.
+- **Kosten:** keine. Gefällt dir SwissEcho, freuen wir uns über [einen Kaffee](https://buymeacoffee.com/alphamiro). Ton braucht Daten; auf Wunsch spielt SwissEcho nur über WLAN.
 - **Fehlt ein Sender oder klappt etwas nicht?** [Schreib uns](https://github.com/AlphaMiro9/swissecho/issues).
 
 ---

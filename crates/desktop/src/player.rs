@@ -7,6 +7,7 @@ use cosmic::{Apply, theme};
 use swissecho_core::Station;
 use swissecho_engine::Command;
 
+use crate::cinema::Film;
 use crate::finger::{Axis, drag, swipe_down};
 use crate::ring::{REACH, Ring};
 use crate::shows::{Item, Load, Place, Pod};
@@ -91,7 +92,7 @@ impl State {
         let names = column::with_capacity(2).push(container(text::title4(&clip.episode.title)).max_height(60).clip(true)).push(show).spacing(2);
         let sleep = self.sleep_button();
         let notes = button::icon(sign(icons::INFO)).class(theme::Button::Standard).name(t.shownotes).tooltip(t.shownotes).on_press(Message::Pod(Pod::Notes(Box::new(clip.clone()))));
-        let film = self.video(clip).map(|url| button::icon(sign(icons::VIDEO)).class(theme::Button::Standard).name(t.video).tooltip(t.video).on_press(Message::Pod(Pod::Video(url.into()))));
+        let film = self.video(clip).map(|url| button::icon(sign(icons::VIDEO)).class(theme::Button::Standard).name(t.video).tooltip(t.video).on_press(Message::Film(Film::Open(url.into()))));
         let buttons = row::with_capacity(5)
             .push_maybe(self.download_button(clip).map(|b| b.class(theme::Button::Standard)))
             .push_maybe(film)
@@ -207,7 +208,7 @@ impl State {
     }
 
     /// Stelle in der Folge.
-    fn progress(&self) -> Element<'_> {
+    pub fn progress(&self) -> Element<'_> {
         let all = self.now.duration as f32;
         if all < 1.0 {
             return widget::space::vertical().height(32).into();

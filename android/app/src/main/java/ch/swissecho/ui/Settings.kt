@@ -16,6 +16,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.alpha
 import ch.swissecho.streamAddress
 import android.app.LocaleManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -104,7 +106,6 @@ import ch.swissecho.CONNECT_LINK
 import ch.swissecho.PlayerViewModel
 import ch.swissecho.Quality
 import ch.swissecho.R
-import ch.swissecho.RELEASES
 import ch.swissecho.Repository
 import ch.swissecho.Settings
 import ch.swissecho.UpdateResult
@@ -123,6 +124,7 @@ import uniffi.swissecho.Kind
 import uniffi.swissecho.SyncChoice
 import uniffi.swissecho.SyncDevice
 import uniffi.swissecho.SyncTrouble
+import uniffi.swissecho.support
 
 /** Lage eines Eintrags in seiner Gruppe; aussen ist er stark gerundet, innen kaum. */
 private enum class Edge(val top: Int, val bottom: Int) { ONLY(28, 28), TOP(28, 6), MIDDLE(6, 6), BOTTOM(6, 28) }
@@ -353,6 +355,7 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
             stringResource(R.string.settings), Modifier.padding(start = 24.dp, top = 4.dp, bottom = 20.dp).semantics { heading() },
             style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onSurface,
         )
+        repository.newer?.let { AppUpdateCard(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         AlarmCard(player, repository, settings)
         Group(stringResource(R.string.section_playback)) {
             Toggle(R.drawable.ic_play, stringResource(R.string.autoplay), Edge.TOP, settings.autoplay) { settings.autoplay = it }
@@ -360,10 +363,6 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
                 settings.wifiOnly = it
                 News.schedule(context, repository.podcasts)
             }
-            Item(
-                R.drawable.ic_video, stringResource(R.string.videos), stringResource(R.string.videos_text), Edge.MIDDLE,
-                Modifier.toggleable(settings.videos, role = Role.Switch) { settings.videos = it }, trailing = { Tick(settings.videos) },
-            )
             Toggle(R.drawable.ic_inbox, stringResource(R.string.news_on), Edge.MIDDLE, settings.news && allowed) { on ->
                 settings.news = on
                 News.schedule(context, repository.podcasts)
@@ -429,12 +428,9 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
         }
         Peers()
         Backup(repository)
+        Donations(context)
         Group(stringResource(R.string.about)) {
-            val newer = repository.newer
-            if (newer != null) Entry(R.drawable.ic_save, stringResource(R.string.new_version, newer), stringResource(R.string.new_version_text), Edge.TOP) {
-                browse(context, RELEASES)
-            }
-            Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, if (newer != null) Edge.MIDDLE else Edge.TOP) { settings.onboarded = false }
+            Entry(R.drawable.ic_shuffle, stringResource(R.string.run_setup), null, Edge.TOP) { settings.onboarded = false }
             Entry(R.drawable.ic_code, stringResource(R.string.github), stringResource(R.string.github_text), Edge.MIDDLE) { browse(context, GITHUB) }
             Item(
                 R.drawable.ic_info, "SwissEcho",
@@ -462,6 +458,27 @@ private fun openDetails(context: Context) {
 private fun browse(context: Context, link: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
         .onFailure { Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show() }
+}
+
+/** Beide Wege öffnen, womit man zahlen kann; ohne Lightning-Wallet wird die Adresse kopiert. */
+@Composable
+private fun Donations(context: Context) = Group(stringResource(R.string.donate)) {
+    val support = remember { support() }
+    fun copy() {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lightning", support.lightning))
+        // Ab Android 13 zeigt das System selbst, was kopiert ist.
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
+    }
+    Text(
+        stringResource(R.string.donate_text), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Entry(R.drawable.ic_coffee, "Buy Me a Coffee", support.coffee, Edge.TOP) { browse(context, "https://${support.coffee}") }
+    Item(
+        R.drawable.ic_bolt, "Lightning", support.lightning, Edge.BOTTOM,
+        Modifier.clickable { if (!context.open(Intent(Intent.ACTION_VIEW, "lightning:${support.lightning}".toUri()))) copy() },
+        trailing = { IconButton(::copy) { Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.donate_copy)) } },
+    )
 }
 
 @androidx.annotation.RequiresApi(33)

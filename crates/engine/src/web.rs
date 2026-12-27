@@ -1,18 +1,24 @@
 //! Fragt nach, was sich ändert: Rangliste, laufende Sendung, Titel und neue Senderlisten. Keine Anfrage enthält etwas über den Nutzer.
 use std::io::Read;
+use std::path::Path;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use swissecho_core::capped::Capped;
 use swissecho_core::programme::{self, Airing};
+use swissecho_core::release::{self, Package};
 use swissecho_core::{Catalog, Station, charts, update};
 use ureq::Agent;
+
+use crate::store;
 
 const HOSTS: [&str; 3] = ["all.api.radio-browser.info", "de1.api.radio-browser.info", "fi1.api.radio-browser.info"];
 const QUERY: &str = "/json/stations/bycountrycodeexact/CH?order=clickcount&reverse=true&hidebroken=true&limit=120";
 /// Dieselbe Quelle und derselbe öffentliche Schlüssel wie in der Android-App.
 const PROPERTIES: &str = include_str!("../../../android/gradle.properties");
 const TEXT: u64 = 5_000_000;
+/// So lange darf das Laden einer neuen Version höchstens dauern.
+const PATIENCE: Duration = Duration::from_secs(20 * 60);
 
 #[derive(Clone)]
 pub struct Web {
@@ -80,6 +86,42 @@ impl Web {
         let next = accept(&data, &signature, property("swissecho.catalogKey"), current, Timestamp::now())?;
         Ok((next, data))
     }
+
+    /// Die neuste Version der App als Datei mit dieser Endung.
+    pub fn package(&self, own: &str, ending: &str) -> Result<Package, String> {
+        release::package(&self.text(release::LATEST)?, own, ending)
+    }
+
+    /// Lädt sie nach `path` und prüft sie. `go` bekommt den Fortschritt und sagt, ob es weitergehen soll; sonst kommt `false` zurück.
+    pub fn fetch(&self, package: &Package, path: &Path, go: impl Fn(f32) -> bool) -> Result<bool, String> {
+        let request = self.agent.get(&package.url).config().timeout_global(Some(PATIENCE)).build();
+        let response = request.call().map_err(|e| e.to_string())?;
+        fetch(response.into_body().into_reader(), package, path, go)
+    }
+}
+
+fn fetch(mut from: impl Read, package: &Package, path: &Path, go: impl Fn(f32) -> bool) -> Result<bool, String> {
+    let mut data = Vec::new();
+    let mut chunk = vec![0; 256 * 1024];
+    loop {
+        if !go(data.len() as f32 / package.size as f32) {
+            return Ok(false);
+        }
+        let read = from.read(&mut chunk).map_err(|e| e.to_string())?;
+        if read == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..read]);
+        if data.len() as u64 > package.size {
+            return Err("grösser als angekündigt".into());
+        }
+    }
+    if !package.matches(&data) {
+        return Err("die Prüfsumme stimmt nicht".into());
+    }
+    // Erst was geprüft ist, kommt auf die Platte.
+    store::write(path, &data).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 /// Übernimmt nur gültig signierte, nicht ältere Listen mit mindestens neun Zehnteln der bisherigen Sender.
@@ -104,6 +146,21 @@ fn accept(data: &[u8], signature: &str, key: &str, current: &Catalog, now: Times
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn only_an_untouched_package_reaches_the_disk() {
+        let data = vec![7; 300_000];
+        let package = Package { url: String::new(), size: data.len() as u64, sha256: release::digest(&data) };
+        let path = std::env::temp_dir().join(format!("swissecho-paket-{}", std::process::id()));
+        assert!(fetch(&data[..data.len() - 1], &package, &path, |_| true).is_err());
+        assert!(fetch(&[&data[1..], &[8]].concat()[..], &package, &path, |_| true).is_err());
+        assert!(fetch(&vec![7; 300_001][..], &package, &path, |_| true).is_err());
+        assert_eq!(fetch(&data[..], &package, &path, |part| part < 0.5), Ok(false));
+        assert!(!path.exists());
+        assert_eq!(fetch(&data[..], &package, &path, |_| true), Ok(true));
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn the_source_is_the_one_of_the_android_app() {
@@ -145,5 +202,12 @@ mod tests {
         let laut = stations.stations.iter().find(|s| s.url.contains("laut.fm")).unwrap();
         println!("{}: {:?}", laut.name, web.airings(laut).unwrap());
         println!("Senderliste: {:?}", web.catalog(&stations).map(|(c, _)| (c.built, c.stations.len())));
+        let path = std::env::temp_dir().join("swissecho-neu");
+        for ending in [".apk", "_amd64.deb", "-Windows.exe"] {
+            let package = web.package("1.0.0", ending).unwrap();
+            assert_eq!(web.fetch(&package, &path, |_| true), Ok(true));
+            println!("{}: {} Bytes", package.url, package.size);
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }

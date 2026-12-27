@@ -15,8 +15,9 @@ use swissecho_core::taste::{Kind as Taste, Moment, Profile, Wish};
 use swissecho_core::{Catalog, Filter, Region, Station, places, search};
 use swissecho_sync::duet::News;
 use swissecho_engine::cast::Device;
-use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Snapshot};
+use swissecho_engine::{Command, Phase, Prefer, Pulse, Recorded, Screen, Snapshot};
 
+use crate::cinema::{Cinema, Film};
 use crate::logos::Logos;
 use crate::map::View;
 use crate::duet::Together;
@@ -24,6 +25,7 @@ use crate::peers::{Ask, Job};
 use crate::presence::Press;
 use crate::shows::{Item, Pod, Shows};
 use crate::texts::{self, Texts, fill};
+use crate::upgrade::Upgrade;
 
 const CATALOG: &[u8] = include_bytes!("../../../android/app/src/main/assets/catalog.json");
 /// So viele Sender fasst die Senderwahl.
@@ -128,7 +130,6 @@ pub enum Field {
 pub enum Change {
     Autoplay(bool),
     UnmeteredOnly(bool),
-    Videos(bool),
     AutoUpdate(bool),
     Quality(Quality),
     Buffer(Buffer),
@@ -159,6 +160,7 @@ pub enum Change {
 pub enum Message {
     Go(Tab),
     Pod(Pod),
+    Film(Film),
     Search(String),
     /// Eine Auswahl aus einem Filter; die erste Zeile heisst «Alle».
     Pick(Kind, usize),
@@ -204,8 +206,11 @@ pub enum Message {
     Type(Field, String),
     AddOwn,
     TryOwn,
-    /// Die neuste Version auf GitHub zeigen.
-    Release,
+    /// Die neue Version holen, nicht mehr holen, oder neu starten, wenn sie eingerichtet ist.
+    Renew,
+    KeepOld,
+    Restart,
+    Upgrade(Upgrade),
     Suggest,
     Doomed(Doom),
     Set(Change),
@@ -229,6 +234,7 @@ pub enum Message {
     /// Mit diesem Gerät zugleich spielen, ohne Gerät wieder allein.
     Together(Option<String>),
     Side(Side),
+    Sooner(i32),
     /// Neue Wahl, was abgeglichen wird.
     Share(sync::Choice),
     Press(Press),
@@ -256,9 +262,11 @@ pub enum Action {
     Air(Vec<Station>),
     Song(Box<Station>),
     Update,
+    /// Die neue Version als Paket mit dieser Endung laden und einrichten.
+    Renew(&'static str),
+    KeepOld,
+    Restart,
     Open(String),
-    /// Ein Video im Videoprogramm des Computers zeigen.
-    Video(String),
     Export(String),
     Import,
     Recordings,
@@ -385,6 +393,9 @@ pub struct State {
     /// Die Folge im Player; dann steht dort kein Sender.
     pub clip: Option<Item>,
     pub shows: Shows,
+    /// Das Video, das gerade zu sehen ist.
+    pub cinema: Option<Cinema>,
+    pub screen: Screen,
     pub clock: Clock,
     started: bool,
     ear: Ear,
@@ -411,6 +422,9 @@ pub struct State {
     pub calm: bool,
     pub logos: Logos,
     pub pulse: Pulse,
+    /// Endung des Pakets, mit dem die App sich selbst erneuern kann.
+    pub parcel: Option<&'static str>,
+    pub upgrade: Upgrade,
 }
 
 impl State {
@@ -474,6 +488,10 @@ impl State {
             code: None,
             logos: Logos::default(),
             pulse: Pulse::default(),
+            parcel: None,
+            upgrade: Upgrade::default(),
+            cinema: None,
+            screen: Screen::default(),
         };
         state.index();
         let last = state.library.recent.first().and_then(|id| state.station(id)).cloned();
@@ -909,7 +927,6 @@ impl State {
         let settings = &mut self.library.settings;
         match change {
             Change::Autoplay(on) => settings.autoplay = on,
-            Change::Videos(on) => settings.videos = on,
             Change::UnmeteredOnly(on) => {
                 settings.unmetered_only = on;
                 self.blocked &= on;
@@ -1034,6 +1051,7 @@ impl State {
             out.extend(self.apart());
         }
         out.extend(self.retell());
+        self.follow_film();
         out
     }
 
@@ -1056,6 +1074,7 @@ impl State {
                 }
             }
             Message::Pod(message) => return self.pod(message),
+            Message::Film(wish) => return self.film(wish),
             Message::Search(query) => {
                 self.filter.query = query;
                 self.find();
@@ -1257,7 +1276,10 @@ impl State {
                     return self.play(library::custom(name, &url));
                 }
             }
-            Message::Release => return vec![Action::Open("https://github.com/AlphaMiro9/swissecho/releases/latest".into())],
+            Message::Renew => return self.renew(),
+            Message::KeepOld => return vec![Action::KeepOld],
+            Message::Restart => return vec![Action::Restart],
+            Message::Upgrade(upgrade) => self.upgrade = upgrade,
             Message::Suggest => {
                 let url = self.stream().unwrap_or_default();
                 let name = self.name.trim();
@@ -1319,6 +1341,7 @@ impl State {
                 return id.map_or_else(|| self.apart(), |id| vec![Action::Job(Job::Together(id))]);
             }
             Message::Side(side) => return self.choose_side(side),
+            Message::Sooner(millis) => self.choose_shift(millis),
             Message::Snooze => {
                 if self.now.alarm {
                     self.library.settings.alarm_snooze = self.clock.now + SNOOZE;

@@ -95,7 +95,7 @@ pub fn rank<'a>(place: usize) -> Element<'a> {
 /// Eine Seite, die sich als Ganzes schieben lässt.
 pub fn page<'a>(content: impl Into<Element<'a>>) -> Element<'a> {
     // Rechts bleibt Platz für den Balken, sonst läge er auf dem Inhalt.
-    widget::scrollable(container(content).padding([0, 12, 24, 0]).width(Length::Fill)).height(Length::Fill).into()
+    widget::scrollable(container(content).padding([0, theme::spacing().space_xs, theme::spacing().space_m, 0]).width(Length::Fill)).height(Length::Fill).into()
 }
 
 /// Eine Reihe, die sich waagrecht schieben lässt.
@@ -136,8 +136,8 @@ impl State {
         let content = if self.now.alarm { cosmic::iced::widget::stack![content, self.alarm_banner()].into() } else { content };
         let content = match &self.notice {
             Some((notice, _)) => {
-                let note = text::body(notice).apply(container).padding(12).max_width(420).class(theme::Container::Tooltip);
-                cosmic::iced::widget::stack![content, container(note).align_x(Alignment::Center).align_y(Alignment::Start).padding(16).width(Length::Fill)].into()
+                let note = text::body(notice).apply(container).padding(theme::spacing().space_xs).max_width(420).class(theme::Container::Tooltip);
+                cosmic::iced::widget::stack![content, container(note).align_x(Alignment::Center).align_y(Alignment::Start).padding(theme::spacing().space_s).width(Length::Fill)].into()
             }
             None => content,
         };
@@ -148,6 +148,9 @@ impl State {
     }
 
     fn layout<'a>(&'a self, size: Size, field: Element<'a>) -> Element<'a> {
+        if let (Some(cinema), Some(clip)) = (&self.cinema, &self.clip) {
+            return self.cinema(cinema, clip, size);
+        }
         if size.width >= WIDE && !self.settings().panel_folded {
             let fold = self.fold(false, -std::f32::consts::FRAC_PI_2, [self.texts.panel_hide; 2], Change::PanelFolded).apply(container).padding(theme::spacing().space_xxs);
             let panel = cosmic::iced::widget::stack![self.player(Size::new(PANEL, size.height), false), fold];
@@ -231,7 +234,7 @@ impl State {
     }
 
     fn tabs(&self) -> Element<'_> {
-        let mut list = row::with_capacity(5).spacing(4);
+        let mut list = row::with_capacity(5).spacing(theme::spacing().space_xxxs);
         for (tab, symbol, label) in self.places() {
             let content = column::with_capacity(2).push(glyph(symbol, 20)).push(single(text::caption(label))).align_x(Alignment::Center).spacing(2);
             list = list.push(
@@ -245,7 +248,7 @@ impl State {
                     .on_press(Message::Go(tab)),
             );
         }
-        container(list).padding(4).class(theme::Container::Primary).into()
+        container(list).padding(theme::spacing().space_xxxs).class(theme::Container::Primary).into()
     }
 
     /// Jeder Sender hat ein Logo: das eigene oder sein Kürzel.
@@ -358,7 +361,6 @@ impl State {
     /// Wo es spielt und wie laut. `named`: Es hat Platz für den Namen des Chromecasts.
     pub fn volume(&self, named: bool) -> Element<'_> {
         let t = self.texts;
-        let level = self.level();
         // Der Name des Geräts und die ganze Ansage dazu.
         let there = match (&self.now.cast, &self.duet) {
             (Some(cast), _) => Some((cast.name.as_str(), fill(t.cast_on, &[&cast.name]))),
@@ -373,17 +375,20 @@ impl State {
             None => Element::from(button::icon(sign(icons::CAST)).name(t.cast).tooltip(t.cast).on_press(Message::Open(Sheet::Cast))),
         };
         // Manche Verstärker regeln die Lautstärke selbst.
-        let fixed = self.now.cast.as_ref().is_some_and(|cast| cast.fixed);
-        let slider = (!fixed).then(|| {
-            row::with_capacity(2)
-                .push(icon::from_name("audio-volume-high-symbolic").size(16))
-                .push(widget::slider(0.0..=1.0, level, Message::Volume).step(0.01_f32).name(t.volume).width(140))
-                .spacing(theme::spacing().space_xxs)
-                .align_y(Alignment::Center)
-                .apply(mouse_area)
-                .on_scroll(move |delta| Message::Volume(level + 0.05 * steps(delta)))
-        });
+        let slider = (!self.now.cast.as_ref().is_some_and(|cast| cast.fixed)).then(|| self.loudness());
         row::with_capacity(2).push(cast).push_maybe(slider).spacing(theme::spacing().space_xs).align_y(Alignment::Center).into()
+    }
+
+    pub fn loudness(&self) -> Element<'_> {
+        let level = self.level();
+        row::with_capacity(2)
+            .push(icon::from_name("audio-volume-high-symbolic").size(16))
+            .push(widget::slider(0.0..=1.0, level, Message::Volume).step(0.01_f32).name(self.texts.volume).width(140))
+            .spacing(theme::spacing().space_xxs)
+            .align_y(Alignment::Center)
+            .apply(mouse_area)
+            .on_scroll(move |delta| Message::Volume(level + 0.05 * steps(delta)))
+            .into()
     }
 
     /// Während der Wecker läutet: Schlummern oder aus, beides gross genug für verschlafene Augen.

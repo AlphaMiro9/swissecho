@@ -71,11 +71,17 @@ impl Voice {
         }
     }
 
-    /// Gibt der Ausgabe, was sie nimmt, und meldet, ob alles weg ist.
-    pub fn drain(&mut self, speaker: &mut dyn Speaker, meter: &mut Meter) -> bool {
+    /// So viele Sekunden der Folge sind gerechnet, aber noch nicht in der Ausgabe.
+    pub fn behind(&self, rate: u32) -> f64 {
+        (self.ready.len() / CHANNELS) as f64 / f64::from(rate) * self.speed
+    }
+
+    /// Gibt der Ausgabe, was sie nimmt, und zählt es in `sent`. Meldet, ob alles weg ist.
+    pub fn drain(&mut self, speaker: &mut dyn Speaker, meter: &mut Meter, sent: &mut u64) -> bool {
         if !self.ready.is_empty() {
             let done = speaker.push(&self.ready);
             meter.hear(&self.ready[..done], speaker.rate(), speaker.lead());
+            *sent += (done / CHANNELS) as u64;
             self.ready.drain(..done);
             if !self.ready.is_empty() {
                 self.fed = Instant::now();

@@ -14,9 +14,16 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Nur ungefähr und nur auf Wunsch, für «In deiner Nähe». -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Neue Versionen richtet die App auf Wunsch selbst ein, wenn kein Store es tut. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Exakte Alarme für den Radiowecker. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <queries>
+        <!-- Kommt die App von dort, führt eine neue Version dorthin zurück. -->
+        <package android:name="dev.zapstore.app" />
+    </queries>
 
     <application
         android:name=".App"
@@ -25,7 +32,7 @@
         android:fullBackupContent="@xml/backup"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="SwissEcho"
+        android:label="${name}"
         android:localeConfig="@xml/locales"
         android:networkSecurityConfig="@xml/network"
         android:supportsRtl="true"
@@ -112,6 +119,7 @@
         </receiver>
         <!-- Fragt einige Male am Tag nach neuen Folgen der Abos. -->
         <service android:name=".NewsJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".InstallAnswer" android:exported="false" />
         <receiver android:name=".RadioWidget" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

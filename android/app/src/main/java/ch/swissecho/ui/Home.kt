@@ -183,6 +183,7 @@ fun HomeScreen(
     ) {
         LazyColumn(Modifier.fillMaxSize().testTag("home"), contentPadding = PaddingValues(bottom = bottom)) {
             item { Greeting(opened.hour.toInt(), settings, player::surprise, { waking = true }, onSettings) }
+            repository.newer?.let { item { AppUpdateCard(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
             item { Heading(stringResource(R.string.for_you)) }
             item { Highlights(suggested, player, if (settings.personal) { s -> learning.less(Kind.STATION, s.id, s.name) } else null) }
             if (podcastsFirst) episodes(casts, player, repository)

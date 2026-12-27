@@ -4,6 +4,8 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
 . tools/umgebung.sh
+# Ohne nasm wäre das Video ohne ein Wort viel langsamer.
+nasm -v >/dev/null
 cargo build --release --locked -p swissecho-desktop
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/desktop/Cargo.toml | head -1)

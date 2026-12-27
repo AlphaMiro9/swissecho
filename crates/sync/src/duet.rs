@@ -1,21 +1,26 @@
 //! Beide Geräte spielen zugleich: Der Computer schickt Ton und Zeitmarken, das Handy spielt mit.
 //! Nur auf direktem Weg; über ein Relay ginge es weder pünktlich noch gehörte es sich.
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, RecvStream};
 use serde::{Deserialize, Serialize};
 use swissecho_core::duet::{Clock, Follower, Now, Piece, Wish};
-use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 
+use crate::files::straight;
 use crate::wire::{Failure, GREETING, receive, send};
 
 pub const PROTOCOL: &[u8] = b"swissecho/duett/1";
 /// So lange darf das andere Gerät schweigen. Es meldet sich viel öfter.
 const SILENCE: Duration = Duration::from_secs(6);
-/// So viele Stücke warten höchstens auf die Leitung; danach fehlt lieber etwas Ton.
-const WAITING: usize = 256;
+/// Ton, der so lange auf die Leitung wartet, käme zu spät. Ihn trotzdem zu schicken, verstopfte sie nur weiter.
+const STALE: Duration = Duration::from_millis(500);
+/// So viele Bytes sind höchstens unterwegs, etwa eine Dreiviertelsekunde Ton. Was darüber geht, wartet dort, wo es noch
+/// verworfen werden kann, und nicht im Router.
+const UNDERWAY: u32 = 128 << 10;
 /// Ein Stück Ton ist kleiner.
 const PIECE: usize = 256 << 10;
 /// Beginnt eine Nachricht, die kein Ton ist; siehe [`Piece::write`].
@@ -52,9 +57,13 @@ pub struct Duet {
     /// Ob das andere Gerät angefangen hat.
     pub invited: bool,
     line: Connection,
-    since: std::time::Instant,
+    since: Instant,
     say: UnboundedSender<Said>,
-    sound: Sender<Vec<u8>>,
+    sound: UnboundedSender<(Instant, Piece)>,
+    /// So viele Millisekunden früher spielt das andere Gerät.
+    shift: AtomicI32,
+    /// Ob es gerade ohne Relay geht.
+    direct: AtomicBool,
     clock: Mutex<Clock>,
     ear: Mutex<Follower>,
 }
@@ -68,7 +77,7 @@ impl std::fmt::Debug for Duet {
 /// Die Enden, aus denen die Leitung gespeist wird.
 pub struct Ends {
     say: UnboundedReceiver<Said>,
-    sound: Receiver<Vec<u8>>,
+    sound: UnboundedReceiver<(Instant, Piece)>,
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,13 +87,13 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Duet {
     pub fn new(line: Connection, name: String, leads: bool, invited: bool) -> (Arc<Self>, Ends) {
         let (say, said) = unbounded_channel();
-        let (sound, sounds) = channel(WAITING);
-        let duet = Duet { name, leads, invited, line, since: std::time::Instant::now(), say, sound, clock: Mutex::default(), ear: Mutex::default() };
+        let (sound, sounds) = unbounded_channel();
+        let duet = Duet { name, leads, invited, shift: AtomicI32::new(0), direct: AtomicBool::new(true), line, since: Instant::now(), say, sound, clock: Mutex::default(), ear: Mutex::default() };
         (Arc::new(duet), Ends { say: said, sound: sounds })
     }
 
     /// Ab hier zählt [`Duet::time`].
-    pub fn since(&self) -> std::time::Instant {
+    pub fn since(&self) -> Instant {
         self.since
     }
 
@@ -99,8 +108,16 @@ impl Duet {
     }
 
     /// Schickt Ton. Wartet nie: Der Faden der Wiedergabe ruft das.
-    pub fn send(&self, piece: &Piece) {
-        let _ = self.sound.try_send(piece.write());
+    pub fn send(&self, piece: Piece) {
+        let piece = match piece {
+            Piece::Anchor(frame, time) => Piece::Anchor(frame, time - i64::from(self.shift.load(Ordering::Relaxed)) * 1000),
+            other => other,
+        };
+        let _ = self.sound.send((Instant::now(), piece));
+    }
+
+    pub fn shift(&self, millis: i32) {
+        self.shift.store(millis, Ordering::Relaxed);
     }
 
     /// Werte je Sekunde, sobald der Computer spielt; sonst 0.
@@ -136,13 +153,19 @@ pub async fn opened(line: &Connection) -> Result<bool, Failure> {
 /// Hält das Gespräch am Laufen, bis eine Seite aufhört. `go` sagt, ob das Netz noch gratis ist.
 pub async fn talk(duet: &Duet, mut ends: Ends, hear: impl Fn(Said), go: impl Fn() -> bool) -> Result<(), Failure> {
     let line = &duet.line;
+    line.set_receive_window(UNDERWAY.into());
     let speak = async {
         let mut tx = line.open_uni().await?;
         loop {
             let data = tokio::select! {
                 biased;
                 Some(what) = ends.say.recv() => [&[SAID], serde_json::to_vec(&what)?.as_slice()].concat(),
-                Some(piece) = ends.sound.recv() => piece,
+                Some((since, piece)) = ends.sound.recv() => {
+                    if late(&piece, since.elapsed(), duet.direct.load(Ordering::Relaxed)) {
+                        continue;
+                    }
+                    piece.write()
+                }
                 else => return Ok::<_, Failure>(()),
             };
             tx.write_all(&(data.len() as u32).to_be_bytes()).await?;
@@ -168,6 +191,11 @@ pub async fn talk(duet: &Duet, mut ends: Ends, hear: impl Fn(Said), go: impl Fn(
                 let asked = timeout(SILENCE, line.read_datagram()).await??;
                 if !go() {
                     return Err::<(), Failure>("das Netz kostet nun Daten".into());
+                }
+                let direct = straight(line);
+                duet.direct.store(direct, Ordering::Relaxed);
+                if !direct && !crate::files::direct(line).await {
+                    return Err("nur noch über Umwege erreichbar".into());
                 }
                 let answer: Vec<u8> = asked.iter().copied().take(8).chain(duet.time().to_le_bytes()).collect();
                 line.send_datagram(answer.into())?;
@@ -197,6 +225,11 @@ pub async fn talk(duet: &Duet, mut ends: Ends, hear: impl Fn(Said), go: impl Fn(
     tokio::try_join!(speak, listen, beat).map(|_| ())
 }
 
+/// Ob dieser Ton nicht mehr hinüber soll. Alles andere muss immer ankommen, sonst weiss das andere Gerät nicht, was gilt.
+fn late(piece: &Piece, waited: Duration, direct: bool) -> bool {
+    matches!(piece, Piece::Sound(..)) && (waited > STALE || !direct)
+}
+
 /// Wartet, so lange es braucht: Ob das andere Gerät noch da ist, zeigt die Uhrzeit.
 async fn next(from: &mut RecvStream) -> Result<Vec<u8>, Failure> {
     let mut length = [0; 4];
@@ -208,4 +241,20 @@ async fn next(from: &mut RecvStream) -> Result<Vec<u8>, Failure> {
     let mut data = vec![0; length];
     from.read_exact(&mut data).await?;
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_sound_never_clogs_the_line() {
+        let sound = Piece::Sound(0, vec![0; 4]);
+        assert!(!late(&sound, Duration::from_millis(100), true));
+        assert!(late(&sound, Duration::from_millis(900), true));
+        assert!(late(&sound, Duration::ZERO, false), "über das Relay");
+        for piece in [Piece::Start(48_000), Piece::Anchor(0, 0), Piece::Gain(0.5), Piece::Clear] {
+            assert!(!late(&piece, Duration::from_secs(5), false));
+        }
+    }
 }

@@ -10,7 +10,7 @@ SwissEcho hat kein Benutzerkonto, keine Werbung, keine Statistik und kein Tracki
 
 Favoriten, Gruppen, eigene Sender, zuletzt gehörte Sender, die letzten 100 gehörten Titel mit Sender und Uhrzeit, gemerkte Titel, abonnierte Podcasts, Feed-Adressen geöffneter Podcasts, angefangene und weggeräumte Folgen, heruntergeladene Folgen, Einstellungen und Wecker. Je nach Gerät und Einstellung sichert Android diese Angaben, etwa in deinem eigenen Google-Konto oder mit Seedvault am Ort deiner Wahl. Aufnahmen liegen im Ordner `Music/SwissEcho`. Heruntergeladene Folgen und der Schlüssel für den Abgleich sind von Sicherungen ausgenommen.
 
-**Am Computer** liegen dieselben Angaben unter Linux in `~/.local/share/swissecho` und unter Windows in `%LOCALAPPDATA%\SwissEcho`, Gelerntes dort in der eigenen Datei `gelerntes.json`. Heruntergeladene Folgen liegen daneben im Ordner `podcasts`. Im Flatpak liegen alle diese Ordner stattdessen unter `~/.var/app/ch.swissecho.SwissEcho`. Zwischengespeichertes, etwa der Ton zum Zurückspulen, Ranglisten, Bilder der Podcasts und die Adressen des zuletzt geöffneten Videos, liegt in `~/.cache/swissecho` und in `%LOCALAPPDATA%\SwissEcho\cache`. Einen Standort fragt der Computer nie ab. SwissEcho selbst sichert dort nichts automatisch; legst du eine Sicherung an, bestimmst du den Ort.
+**Am Computer** liegen dieselben Angaben unter Linux in `~/.local/share/swissecho` und unter Windows in `%LOCALAPPDATA%\SwissEcho`, Gelerntes dort in der eigenen Datei `gelerntes.json`. Heruntergeladene Folgen liegen daneben im Ordner `podcasts`. Im Flatpak liegen alle diese Ordner stattdessen unter `~/.var/app/ch.swissecho.SwissEcho`. Zwischengespeichertes, etwa der Ton zum Zurückspulen, Ranglisten und Bilder der Podcasts, liegt in `~/.cache/swissecho` und in `%LOCALAPPDATA%\SwissEcho\cache`. Einen Standort fragt der Computer nie ab. SwissEcho selbst sichert dort nichts automatisch; legst du eine Sicherung an, bestimmst du den Ort.
 
 **Persönliche Vorschläge:** SwissEcho zählt auf dem Gerät, wie viele Minuten du einen Sender oder Podcast hörst, getrennt nach Werktag und Wochenende sowie Morgen, Tag, Abend und Nacht, und welche Sender du rasch wegschaltest. Genaue Zeitpunkte, Suchbegriffe und Standort gehören nicht dazu. Ältere Angaben verblassen: Nach 30 Tagen zählen sie noch halb. Diese Angaben verlassen das Gerät nie und sind auch von Sicherungen ausgenommen. In den Einstellungen unter «Persönliche Vorschläge» kannst du sie ansehen, löschen und das Lernen ausschalten.
 
@@ -39,12 +39,13 @@ Wie bei jeder Internetverbindung sieht die Gegenseite deine IP-Adresse und den A
 | Laufende Sendung bei laut.fm | api.laut.fm |
 | Podcast-Ranglisten, Titelbilder und Podcast-Suche (sendet deinen Suchtext oder die Nummer des geöffneten Podcasts) | Apple (itunes.apple.com, mzstatic.com) |
 | Podcast-Folgen und ihre Bilder; bei abonnierten Podcasts fragt die App beim Öffnen und etwa alle vier Stunden im Hintergrund nach neuen Folgen; das Fragen im Hintergrund lässt sich in den Einstellungen abschalten | Server, die der jeweilige Podcast angibt |
-| Videos zu Podcasts, falls du sie einschaltest und eines öffnest | Server, die der jeweilige Podcast angibt. Am Computer spielt es dein Videoprogramm ab; was dieses sonst sendet, steht in dessen Datenschutzerklärung |
+| Videos zu Podcasts, sobald du eines öffnest | Server, die der jeweilige Podcast angibt |
 | Neue Senderliste, höchstens einmal täglich, nach einem Fehlschlag nach einer Stunde wieder; in den Einstellungen abschaltbar | GitHub (github.com, githubusercontent.com) |
+| Neue Version der App, erst wenn du auf «Aktualisieren» tippst; kommt die App aus dem Zapstore, holt er sie | GitHub (api.github.com, github.com, githubusercontent.com) |
 | Abgleich, falls du Geräte verbunden hast | Dein anderes Gerät; bei «Auch unterwegs» dazu ein Vermittler von iroh (iroh.link) |
 | Chromecast, falls du es benutzt | Das gewählte Gerät in deinem WLAN; es holt den Ton selbst beim Sender oder Podcast. Am Computer sucht SwissEcho nur danach, solange die Auswahl der Geräte offen ist |
 
-Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext; am Computer sucht DuckDuckGo im Web. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst. Der Eintrag «SwissEcho auf GitHub» in den Einstellungen öffnet nur unsere Seite dort.
+Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich dieser Dienst mit dem Titel als Suchtext; am Computer sucht DuckDuckGo im Web. Meldest du einen fehlenden Sender, öffnet sich github.com mit Name und Adresse des Senders als Vorschlag; abgeschickt wird erst, wenn du dort mit deinem eigenen GitHub-Konto bestätigst. Der Eintrag «SwissEcho auf GitHub» in den Einstellungen öffnet nur unsere Seite dort. Unter «SwissEcho unterstützen» öffnet sich buymeacoffee.com im Browser oder deine eigene Lightning-Wallet; vorher geht nichts dorthin, und die App erfährt nicht, ob du spendest.
 
 ## Berechtigungen
 
@@ -53,6 +54,7 @@ Tippst du bei einem Titel auf Spotify, YouTube Music oder Websuche, öffnet sich
 - **Wecker und Start nach Neustart:** Radiowecker
 - **Ungefährer Standort (freiwillig):** Sender in deiner Nähe
 - **Kamera (freiwillig):** den QR-Code am Computer lesen. Das Bild wird nur auf dem Handy ausgewertet und nie gespeichert
+- **Apps installieren (freiwillig):** eine neue Version einrichten, wenn du es möchtest. Android fragt jedes Mal nach
 - **Geräte in der Nähe (freiwillig, ab Android 17):** den verbundenen Computer im WLAN finden
 
 ## Löschen

@@ -4,6 +4,7 @@
 
 #[cfg(any(windows, test))]
 mod appearance;
+mod cinema;
 mod discover;
 mod duet;
 mod favorites;
@@ -25,6 +26,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod upgrade;
 mod view;
 mod window;
 

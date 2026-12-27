@@ -2,6 +2,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use cosmic::app::{Core, Settings, Task};
@@ -26,12 +27,14 @@ use swissecho_engine::{Command, Engine, Places, Snapshot};
 use swissecho_sync::Service;
 use tokio::sync::{mpsc, watch};
 
+use crate::cinema::Film;
 use crate::peers::{self, Bridge, Job};
 use crate::platform::{self, Start};
 use crate::player::{BACK, FORWARD};
 use crate::presence::Face;
 use crate::shows::{Place, Pod};
 use crate::state::{self, Action, Clock, Popular, Sheet, State, Tab, shipped};
+use crate::upgrade::{self, Upgrade};
 use crate::{APP_ID, favorites, logos, shows};
 
 const LIBRARY: &str = "bibliothek.json";
@@ -98,11 +101,15 @@ struct Window {
     search: Option<Search>,
     found: mpsc::UnboundedSender<state::Message>,
     peers: Service,
+    /// Sagt dem laufenden Holen einer neuen Version, dass es niemand mehr will.
+    unwanted: Arc<AtomicBool>,
     /// Ob der Abgleich zuletzt ruhen musste, weil das Netz Daten kostet.
     held: bool,
     face: watch::Sender<Face>,
     /// Das Fenster ist zu, die App spielt weiter.
     hidden: bool,
+    /// Ob das Fenster gerade den ganzen Bildschirm füllt.
+    full: bool,
     size: Size,
     /// Gesten auf dem Touchpad; nur unter Wayland.
     #[cfg(target_os = "linux")]
@@ -163,24 +170,39 @@ impl Window {
                     state::Message::Catalog(new.inspect_err(|why| tracing::warn!("Senderliste: {why}")).ok())
                 })
             }
+            Action::Renew(ending) => {
+                // Jeder Versuch hat seinen eigenen Schalter, damit ein neuer den alten nicht wieder weckt.
+                self.unwanted = Arc::default();
+                let (unwanted, tell) = (self.unwanted.clone(), self.found.clone());
+                let path = self.cache.path("neu").with_extension(ending.rsplit('.').next().unwrap_or_default());
+                // Alles geht durch dieselbe Leitung: Ein verspäteter Fortschritt überholte sonst das Ergebnis.
+                std::thread::spawn(move || {
+                    let tell = |step| drop(tell.send(state::Message::Upgrade(step)));
+                    let done = upgrade::renew(&web, ending, &path, &unwanted, &tell);
+                    let _ = std::fs::remove_file(&path);
+                    tell(done.unwrap_or_else(|why| {
+                        tracing::error!("Neue Version: {why}");
+                        Upgrade::Failed
+                    }));
+                });
+                Task::none()
+            }
+            Action::KeepOld => {
+                self.unwanted.store(true, Ordering::Relaxed);
+                Task::none()
+            }
+            Action::Restart => {
+                self.save();
+                if let Err(e) = platform::restart() {
+                    tracing::error!("Neustart: {e}");
+                }
+                self.leave()
+            }
             Action::Open(what) => {
                 if let Err(e) = open::that_detached(&what) {
                     tracing::error!("{what}: {e}");
                 }
                 Task::none()
-            }
-            Action::Video(url) => {
-                let list = self.cache.path("video.m3u8");
-                self.ask(move |web| {
-                    // Eine Datei spielt jedes Videoprogramm direkt aus dem Netz; eine Liste muss dafür hier liegen.
-                    let what = if url.split('?').next().is_some_and(|path| path.ends_with(".m3u8")) {
-                        web.film(&url).and_then(|text| store::write(&list, text.as_bytes()).map_err(|e| e.to_string())).map(|()| list.into_os_string())
-                    } else {
-                        Ok(url.into())
-                    };
-                    let done = what.and_then(|what| open::that_detached(what).map_err(|e| e.to_string()));
-                    Pod::Filmed(done.inspect_err(|e| tracing::error!("Video: {e}")).is_ok())
-                })
             }
             Action::Recordings => {
                 let folder = self.recordings.clone();
@@ -295,7 +317,24 @@ impl Window {
         }
         self.look_around();
         self.show();
-        Task::batch(actions.into_iter().map(|action| self.act(action)).collect::<Vec<_>>())
+        let mut tasks: Vec<_> = actions.into_iter().map(|action| self.act(action)).collect();
+        tasks.extend(self.fill());
+        Task::batch(tasks)
+    }
+
+    /// Vollbild an oder aus, je nachdem was das Video gerade braucht.
+    fn fill(&mut self) -> Option<Task<Message>> {
+        let cinema = self.state.cinema.as_ref();
+        // F11 und Escape gelten sonst dem Fenster statt dem Video.
+        self.core.set_keyboard_nav(cinema.is_none());
+        let full = cinema.is_some_and(|cinema| cinema.full);
+        let id = self.core.main_window_id().filter(|_| full != self.full)?;
+        self.full = full;
+        let frame = &mut self.core.window;
+        // Rand und runde Ecken gehören zum Fenster, nicht zum Bildschirm.
+        (frame.show_headerbar, frame.content_container) = (!full, !full);
+        frame.sharp_corners = full || frame.is_maximized;
+        Some(window::set_mode(id, if full { window::Mode::Fullscreen } else { window::Mode::Windowed }))
     }
 
     /// Sucht Geräte, solange jemand eines auswählen will.
@@ -357,6 +396,10 @@ impl Window {
                 self.hidden = true;
                 self.core.set_main_window_id(None);
                 self.state.update(state::Message::Close);
+                // Ohne Fenster sieht niemand das Video; der Ton spielt weiter.
+                while self.state.cinema.is_some() {
+                    drop(self.tell(state::Message::Film(Film::Back)));
+                }
                 self.look_around();
                 window::close(id)
             }
@@ -383,6 +426,29 @@ impl Window {
                 self.data.save(TASTE, &self.state.taste);
             }
         }
+    }
+
+    /// Beim Video gelten die Tasten, die jedes Videoprogramm kennt.
+    fn film_key(&mut self, key: &Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        let louder = |by: f32| state::Message::Volume((self.state.level() + by).clamp(0.0, 1.0));
+        let message = match key.as_ref() {
+            Key::Named(Named::Escape) if self.state.sheet.is_some() => state::Message::Close,
+            Key::Named(Named::Escape) => state::Message::Film(Film::Back),
+            Key::Named(Named::F11) => state::Message::Film(Film::Full),
+            Key::Character("f") if modifiers.is_empty() => state::Message::Film(Film::Full),
+            Key::Named(Named::ArrowUp) => louder(0.05),
+            Key::Named(Named::ArrowDown) => louder(-0.05),
+            Key::Named(Named::Tab) => {
+                let show = self.tell(state::Message::Film(Film::Show(true)));
+                use cosmic::iced::widget::operation::{focus_next, focus_previous};
+                return Task::batch([show, if modifiers.shift() { focus_previous() } else { focus_next() }]);
+            }
+            _ => match shortcut(key, cosmic::iced::keyboard::Modifiers::empty()) {
+                Some(message) => message,
+                None => return Task::none(),
+            },
+        };
+        self.tell(message)
     }
 
     fn focus(&mut self) -> Task<Message> {
@@ -477,7 +543,9 @@ impl Application for Window {
         let engine = Engine::start(Places { cache: cache.path(""), recordings: recordings.clone() }, move |state| drop(send.send_replace(state)));
         let mut state = State::new(found(library), taste, popular, catalog, clock(started));
         state.checked = found(cache.load(CHECKED));
+        state.parcel = platform::parcel();
         state.pulse = engine.pulse.clone();
+        state.screen = engine.screen.clone();
         state.shows.folder = data.path(DOWNLOADS);
         let (tell, reports) = mpsc::unbounded_channel();
         let loader = Loader::new(data.path(DOWNLOADS), move |report| drop(tell.send(report)));
@@ -501,7 +569,7 @@ impl Application for Window {
         state.meet(peers.view());
         state.offer_pairing();
         let mut window = Window {
-            core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, peers, held: false, face, hidden: false, size: SIZE,
+            core, state, engine, data, cache, recordings, web: Arc::default(), podcasts, loader, search: None, found: devices, peers, unwanted: Arc::default(), held: false, face, hidden: false, full: false, size: SIZE,
             #[cfg(target_os = "linux")]
             pinch: None,
         };
@@ -554,6 +622,7 @@ impl Application for Window {
                 task
             }
             Message::Theme(theme) => cosmic::command::set_theme(theme),
+            Message::Key(key, modifiers) if self.state.cinema.is_some() => self.film_key(&key, modifiers),
             Message::Key(key, modifiers) => match shortcut(&key, modifiers) {
                 Some(message) if self.state.settings().onboarded && self.state.sheet.is_none() => self.tell(message),
                 _ => Task::none(),

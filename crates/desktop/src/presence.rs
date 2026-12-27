@@ -16,6 +16,8 @@ pub struct Face {
     pub alarm: bool,
     /// Nicht von selbst schlafen gehen. Der Bildschirm darf dunkel werden.
     pub awake: bool,
+    /// Bei einem Video bleibt auch er hell.
+    pub watching: bool,
     pub volume: f32,
 }
 
@@ -72,7 +74,7 @@ impl State {
                 dial: live,
             }
         });
-        Face { texts: self.texts, now, playing: self.active(), alarm: self.now.alarm, awake: self.active() || self.alarm_soon(), volume: self.level() }
+        Face { texts: self.texts, now, playing: self.active(), alarm: self.now.alarm, awake: self.active() || self.alarm_soon(), watching: self.active() && self.cinema.is_some(), volume: self.level() }
     }
 }
 

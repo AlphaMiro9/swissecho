@@ -18,11 +18,16 @@ const PIECE: usize = 64 << 10;
 /// Mehr Dateien nennt niemand.
 const MOST: usize = 5_000;
 
+/// Ob es gerade ohne Relay geht.
+pub fn straight(line: &Connection) -> bool {
+    line.paths().iter().any(|path| path.is_selected() && path.is_ip())
+}
+
 /// Ob die Geräte direkt miteinander reden. Über ein Relay gehen keine Dateien: Es gehört allen.
 pub async fn direct(line: &Connection) -> bool {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
-        if line.paths().iter().any(|path| path.is_selected() && path.is_ip()) {
+        if straight(line) {
             return true;
         }
         if Instant::now() > until || line.close_reason().is_some() {

@@ -94,10 +94,6 @@ pub enum Pod {
     Less(String, String, bool),
     Play(Box<Item>),
     Notes(Box<Item>),
-    /// Als Video anschauen.
-    Video(String),
-    /// Ob das Videoprogramm aufging.
-    Filmed(bool),
     /// Aus dem Posteingang nehmen.
     Clear(String),
     /// Als gehört merken.
@@ -338,9 +334,9 @@ impl State {
         vec![Action::Shows(Box::new(station))]
     }
 
-    /// Die Adresse des Videos zu dieser Folge, nur auf Wunsch und solange der Ton aus diesem Computer kommt.
+    /// Die Adresse des Videos zu dieser Folge, solange der Ton nur aus diesem Computer kommt.
     pub fn video<'a>(&'a self, item: &'a Item) -> Option<&'a str> {
-        if !self.settings().videos || self.duet.is_some() || self.now.cast.is_some() {
+        if self.duet.is_some() || self.now.cast.is_some() {
             return None;
         }
         // «Weiterhören» kennt sie nicht; der geladene Feed schon.
@@ -384,7 +380,7 @@ impl State {
         self.now.position = (from / 1000) as u32;
         self.now.duration = (item.episode.duration / 1000) as u32;
         self.now.clip = Some(item.episode.url.clone());
-        out.push(Action::Engine(Command::Episode(Box::new(Clip { url: item.episode.url, file, from: from as f64 / 1000.0, title: item.episode.title, show: item.show.title, image: item.show.image }))));
+        out.push(Action::Engine(Command::Episode(Box::new(Clip { url: item.episode.url, file, from: from as f64 / 1000.0, title: item.episode.title, show: item.show.title, image: item.show.image, ..Default::default() }))));
         out
     }
 
@@ -505,14 +501,6 @@ impl State {
                 }
                 self.sheet = None;
                 return self.play_item(*item);
-            }
-            // Der Ton wartet, solange das Video in seinem eigenen Programm läuft.
-            Pod::Video(_) if !self.free() => self.say(self.texts.blocked),
-            Pod::Video(url) => return vec![Action::Engine(Command::Pause), Action::Video(url)],
-            Pod::Filmed(done) => {
-                if !done {
-                    self.say(self.texts.load_failed);
-                }
             }
             Pod::Notes(item) => {
                 // Die Seite kennt nur einen Teil der Angaben; die Folge aus dem Feed hat den ganzen Text.

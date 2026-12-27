@@ -61,7 +61,7 @@ impl State {
     }
 
     fn rolled<'a>(&self, content: Element<'a>) -> Element<'a> {
-        widget::scrollable(container(content).padding([0, 12, 24, 0]).width(Length::Fill))
+        widget::scrollable(container(content).padding([0, theme::spacing().space_xs, theme::spacing().space_m, 0]).width(Length::Fill))
             .id(self.place_id())
             .on_scroll(|view| pod(Pod::Scroll(view.absolute_offset().y)))
             .height(Length::Fill)
@@ -223,7 +223,7 @@ impl State {
         let inset = f32::from(theme::spacing().space_xxs);
         let picture = self.picture(&show.image, &show.title, width - 2.0 * inset);
         let picture = match rank {
-            Some(rank) => stack![picture, container(crate::view::rank(rank)).padding(4)].into(),
+            Some(rank) => stack![picture, container(crate::view::rank(rank)).padding(theme::spacing().space_xxxs)].into(),
             None => picture,
         };
         let content = column::with_capacity(2).push(picture).push(two(text::body(show.title.clone()).width(Length::Fill))).spacing(inset);

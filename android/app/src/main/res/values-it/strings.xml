@@ -26,8 +26,6 @@
     <string name="section_playback">Riproduzione</string>
     <string name="autoplay">Riprendi all\'avvio</string>
     <string name="wifi_only">Solo con Wi-Fi</string>
-    <string name="videos">Mostra i video dei podcast</string>
-    <string name="videos_text">Alcuni podcast si possono anche guardare. Il pulsante appare allora nel player. I video consumano molti più dati.</string>
     <string name="video">Guarda il video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Veloce</string>
@@ -242,6 +240,9 @@
     <string name="duet_both">Entrambi suonano tutto</string>
     <string name="duet_left">Telefono a sinistra, computer a destra</string>
     <string name="duet_right">Computer a sinistra, telefono a destra</string>
+    <string name="duet_echo">Senti un’eco? Sposta il telefono finché i due suonano come uno solo.</string>
+    <string name="duet_sooner">Telefono prima</string>
+    <string name="duet_later">Telefono dopo</string>
     <string name="duet_end">Suona di nuovo da solo</string>
     <string name="duet_ended">%s non suona più insieme</string>
     <string name="duet_failed">%s non è raggiungibile al momento. Servono la stessa rete Wi-Fi e SwissEcho aperto anche lì.</string>
@@ -287,5 +288,15 @@
     <string name="pair_no">No, grazie</string>
     <string name="pair_hint">Lo trovi più tardi nelle impostazioni, alla voce «Dispositivi».</string>
     <string name="new_version">È arrivata la versione %1$s</string>
-    <string name="new_version_text">Guarda e scarica su GitHub</string>
+    <string name="app_update_store">Apri %1$s</string>
+    <string name="app_update_go">Aggiorna</string>
+    <string name="app_update_loading">Caricamento …</string>
+    <string name="app_update_installing">Verifica e installazione …</string>
+    <string name="app_update_failed">Non ha funzionato. Controlla la connessione e riprova.</string>
+    <string name="app_update_permission">Perché SwissEcho possa aggiornarsi da sola, devi consentirlo una volta.</string>
+    <string name="allow">Consenti</string>
+    <string name="donate">Sostieni SwissEcho</string>
+    <string name="donate_text">SwissEcho è gratuita, senza pubblicità e senza tracciamento. Se ti piace, una piccola donazione aiuta a svilupparla. Grazie!</string>
+    <string name="donate_copy">Copia l\'indirizzo</string>
+    <string name="copied">Copiato</string>
 </resources>

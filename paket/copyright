@@ -9,4 +9,5 @@ License: GPL-3.0-or-later
  .
  Namen und Logos der Sender gehören den jeweiligen Sendern.
  .
- Das Programm enthält unter anderem libcosmic von System76 (MPL-2.0).
+ Das Programm enthält unter anderem libcosmic von System76 (MPL-2.0) und
+ OpenH264 von Cisco (BSD-2-Clause, © 2013 Cisco Systems).

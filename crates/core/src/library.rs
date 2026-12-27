@@ -52,8 +52,6 @@ pub struct Settings {
     pub autoplay: bool,
     /// Nicht streamen, solange das Netz Daten kostet.
     pub unmetered_only: bool,
-    /// Den Knopf zeigen, wo es eine Folge auch als Video gibt.
-    pub videos: bool,
     pub auto_update: bool,
     pub buffer: Buffer,
     pub quality: Quality,
@@ -77,6 +75,8 @@ pub struct Settings {
     pub volume: f32,
     /// Wer was spielt, wenn Handy und Computer zugleich spielen.
     pub side: crate::duet::Side,
+    /// Siehe [`crate::duet::SHIFT`].
+    pub shift: i32,
     /// Tempo der Podcasts in Prozent.
     pub speed: u16,
     pub alarm: bool,
@@ -96,7 +96,6 @@ impl Default for Settings {
             onboarded: false,
             autoplay: false,
             unmetered_only: false,
-            videos: false,
             auto_update: true,
             buffer: Buffer::Fast,
             quality: Quality::Auto,
@@ -114,6 +113,7 @@ impl Default for Settings {
             pairing_offered: false,
             volume: 1.0,
             side: Default::default(),
+            shift: crate::duet::SHIFT,
             speed: 100,
             alarm: false,
             alarm_minutes: 7 * 60,

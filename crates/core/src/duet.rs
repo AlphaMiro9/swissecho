@@ -28,6 +28,12 @@ impl Side {
     }
 }
 
+/// So viele Millisekunden früher spielt das Handy. Verstärker und Lautsprecher brauchen selbst noch Zeit, von der das
+/// System nichts sagt; ohne Ausgleich hallt es. Der Anfangswert ist mit einem Mikrofon gemessen.
+pub const SHIFT: i32 = 25;
+/// Weiter lässt es sich nicht verschieben. Funkkopfhörer brauchen am meisten.
+pub const MOST: i32 = 300;
+
 /// Was das Handy vom Computer möchte.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Wish {
@@ -38,6 +44,7 @@ pub enum Wish {
     Seek(f64),
     Speed(f64),
     Side(Side),
+    Shift(i32),
 }
 
 /// Was beim Computer gerade läuft.
@@ -48,6 +55,7 @@ pub struct Now {
     pub position: f64,
     pub duration: f64,
     pub side: Side,
+    pub shift: i32,
 }
 
 /// Ein Stück auf der Tonleitung. Zeiten sind Mikrosekunden auf der Uhr des Computers.
@@ -114,12 +122,15 @@ impl Piece {
 /// Wie weit die Uhr des andern Geräts vorgeht, aus Fragen und Antworten geschätzt.
 #[derive(Default)]
 pub struct Clock {
-    /// Laufzeit und Abstand der letzten Antworten.
-    recent: VecDeque<(i64, i64)>,
+    /// Laufzeit, Abstand und Ankunft der letzten Antworten.
+    recent: VecDeque<(i64, i64, i64)>,
 }
 
 impl Clock {
-    const KEPT: usize = 24;
+    /// Rund zwei Minuten: So lange darf das WLAN stocken, ohne dass die gute Schätzung vergessen geht.
+    const KEPT: usize = 240;
+    /// So viel laufen zwei Uhren höchstens auseinander. Darum verliert auch eine gute Antwort mit der Zeit an Wert.
+    const DRIFT: f64 = 40e-6;
 
     /// Gefragt und beantwortet nach der eigenen Uhr, `theirs` nach der andern.
     pub fn hear(&mut self, asked: i64, theirs: i64, answered: i64) {
@@ -127,7 +138,7 @@ impl Clock {
         if way < 0 {
             return;
         }
-        self.recent.push_back((way, theirs.saturating_sub(asked + way / 2)));
+        self.recent.push_back((way, theirs.saturating_sub(asked + way / 2), answered));
         if self.recent.len() > Self::KEPT {
             self.recent.pop_front();
         }
@@ -135,7 +146,9 @@ impl Clock {
 
     /// Die schnellste Antwort irrt am wenigsten: Was im WLAN warten muss, wartet meist nur in eine Richtung.
     pub fn ahead(&self) -> Option<i64> {
-        self.recent.iter().min_by_key(|(way, _)| way).map(|(_, ahead)| *ahead)
+        let now = self.recent.back()?.2;
+        let doubt = |(way, _, at): &(i64, i64, i64)| *way as f64 / 2.0 + now.saturating_sub(*at) as f64 * Self::DRIFT;
+        self.recent.iter().min_by(|a, b| doubt(a).total_cmp(&doubt(b))).map(|(_, ahead, _)| *ahead)
     }
 }
 
@@ -227,6 +240,9 @@ impl Follower {
             if let Some((a, b)) = pair {
                 let part = (at - whole) as f32;
                 *frame = [0, 1].map(|c| ((f32::from(a[c]) * (1.0 - part) + f32::from(b[c]) * part) * self.gain) as i16);
+            } else {
+                // Kommt er wieder, wird eingeblendet.
+                self.gain = 0.0;
             }
             at += step;
         }
@@ -260,6 +276,18 @@ mod tests {
         clock.hear(1_000, 2_005, 1_010);
         clock.hear(2_000, 3_003, 2_300);
         assert_eq!(Some(1_000), clock.ahead());
+        // Eine halbe Minute stockt das WLAN, und zwar nur in eine Richtung.
+        for i in 1..=60 {
+            let asked = i * 500_000;
+            clock.hear(asked, asked + 1_020, asked + 60_000);
+        }
+        assert_eq!(Some(1_000), clock.ahead());
+        // Über Minuten zählt wieder, was neu ist.
+        for i in 61..=400 {
+            let asked = i * 500_000;
+            clock.hear(asked, asked + 3_010, asked + 20);
+        }
+        assert_eq!(Some(3_000), clock.ahead());
     }
 
     #[test]

@@ -105,8 +105,7 @@ impl Catalog {
 
     /// Die neuste Version der App, falls sie neuer ist als [own].
     pub fn newer(&self, own: &str) -> Option<&str> {
-        let numbers = |version: &str| version.split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
-        (numbers(&self.app)? > numbers(own)?).then_some(self.app.as_str())
+        crate::release::newer(&self.app, own).then_some(self.app.as_str())
     }
 }
 

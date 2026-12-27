@@ -5,9 +5,6 @@ import java.net.URLEncoder
 /** Unsere Seite für Code, Neuigkeiten und Meldungen. */
 const val GITHUB = "https://github.com/AlphaMiro9/swissecho"
 
-/** Neuste Version zum Ansehen und Holen. */
-const val RELEASES = "$GITHUB/releases/latest"
-
 /** Vorausgefüllte Meldung auf GitHub; abgeschickt wird sie erst dort. Der Text hat das Format von curation.toml. */
 fun reportLink(id: String, name: String, url: String): String {
     fun quoted(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")

@@ -16,10 +16,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev nasm
       - run: rustup toolchain install
-      - run: cargo clippy -p swissecho-desktop -p swissecho-audio -p swissecho-engine -p swissecho-sync --all-targets --locked -- -D warnings
-      - run: cargo test -p swissecho-desktop -p swissecho-audio -p swissecho-engine -p swissecho-sync --locked
+      - run: cargo clippy -p swissecho-desktop -p swissecho-audio -p swissecho-engine -p swissecho-sync -p swissecho-video --all-targets --locked -- -D warnings
+      - run: cargo test -p swissecho-desktop -p swissecho-audio -p swissecho-engine -p swissecho-sync -p swissecho-video --locked
   # Lizenzen, bekannte Lücken und Herkunft aller Bausteine, siehe deny.toml.
   bausteine:
     runs-on: ubuntu-latest

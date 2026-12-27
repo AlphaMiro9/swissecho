@@ -23,6 +23,8 @@ pub struct DuetNow {
     pub position: f64,
     pub duration: f64,
     pub side: DuetSide,
+    /// So viele Millisekunden früher spielt das Handy.
+    pub shift: i32,
 }
 
 impl From<Now> for DuetNow {
@@ -32,7 +34,7 @@ impl From<Now> for DuetNow {
             Side::Left => DuetSide::Left,
             Side::Right => DuetSide::Right,
         };
-        DuetNow { media: now.media.map(Into::into), phase: now.phase.into(), position: now.position, duration: now.duration, side }
+        DuetNow { media: now.media.map(Into::into), phase: now.phase.into(), position: now.position, duration: now.duration, side, shift: now.shift }
     }
 }
 
@@ -87,6 +89,10 @@ impl SyncDuet {
             DuetSide::Left => Side::Left,
             DuetSide::Right => Side::Right,
         }));
+    }
+
+    pub fn shift(&self, millis: i32) {
+        self.wish(Wish::Shift(millis));
     }
 
     /// Werte je Sekunde; 0, solange der Computer noch keinen Ton schickte.

@@ -107,7 +107,7 @@ impl State {
             _ => std::borrow::Cow::Borrowed(title),
         };
         let room = size.height - 220.0;
-        let content = widget::scrollable(container(content).padding([0, 12, 0, 0]).width(Length::Fill)).apply(container).max_height(room.max(160.0));
+        let content = widget::scrollable(container(content).padding([0, theme::spacing().space_xs, 0, 0]).width(Length::Fill)).apply(container).max_height(room.max(160.0));
         let dialog = widget::dialog().title(title).control(content).width(WIDTH.min(size.width - 24.0));
         let named = !self.name.trim().is_empty();
         match sheet {

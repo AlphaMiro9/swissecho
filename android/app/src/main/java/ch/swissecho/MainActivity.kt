@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -29,6 +30,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        // Die Test-App liegt neben der echten und sieht gleich aus; beim Öffnen sagt sie, welche sie ist.
+        if (BuildConfig.BUILD_TYPE != "release" && savedInstanceState == null) {
+            Toast.makeText(this, "Das ist die Test-App, Version ${BuildConfig.VERSION_NAME}", Toast.LENGTH_LONG).show()
+        }
         val app = application as App
         // Eine zurückgespielte Sicherung schaltet den Wecker ein, ohne ihn bei Android anzumelden.
         Alarm.schedule(this)

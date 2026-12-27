@@ -26,8 +26,6 @@
     <string name="section_playback">Wiedergabe</string>
     <string name="autoplay">Beim Start weiterspielen</string>
     <string name="wifi_only">Nur über WLAN streamen</string>
-    <string name="videos">Videos zu Podcasts zeigen</string>
-    <string name="videos_text">Einige Podcasts gibt es auch zum Anschauen. Der Knopf erscheint dann im Player. Videos brauchen viel mehr Daten.</string>
     <string name="video">Als Video anschauen</string>
     <string name="buffer">Puffer</string>
     <string name="buffer_fast">Schnell</string>
@@ -242,6 +240,9 @@
     <string name="duet_both">Beide spielen alles</string>
     <string name="duet_left">Handy links, Computer rechts</string>
     <string name="duet_right">Computer links, Handy rechts</string>
+    <string name="duet_echo">Hallt es? Dann verschieb das Handy, bis beide wie eines klingen.</string>
+    <string name="duet_sooner">Handy früher</string>
+    <string name="duet_later">Handy später</string>
     <string name="duet_end">Wieder einzeln spielen</string>
     <string name="duet_ended">%s spielt nicht mehr mit</string>
     <string name="duet_failed">%s ist gerade nicht erreichbar. Beide brauchen dasselbe WLAN, und SwissEcho muss dort offen sein.</string>
@@ -287,5 +288,15 @@
     <string name="pair_no">Nein danke</string>
     <string name="pair_hint">Du findest es später in den Einstellungen unter «Geräte».</string>
     <string name="new_version">Version %1$s ist da</string>
-    <string name="new_version_text">Auf GitHub ansehen und holen</string>
+    <string name="app_update_store">%1$s öffnen</string>
+    <string name="app_update_go">Aktualisieren</string>
+    <string name="app_update_loading">Wird geladen …</string>
+    <string name="app_update_installing">Wird geprüft und eingerichtet …</string>
+    <string name="app_update_failed">Das hat nicht geklappt. Prüfe die Verbindung und versuche es nochmals.</string>
+    <string name="app_update_permission">Damit SwissEcho sich selbst aktualisieren kann, musst du es einmal erlauben.</string>
+    <string name="allow">Erlauben</string>
+    <string name="donate">SwissEcho unterstützen</string>
+    <string name="donate_text">SwissEcho ist kostenlos, ohne Werbung und ohne Tracking. Gefällt dir die App, hilft eine kleine Spende, sie weiterzuentwickeln. Danke!</string>
+    <string name="donate_copy">Adresse kopieren</string>
+    <string name="copied">Kopiert</string>
 </resources>

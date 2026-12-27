@@ -282,6 +282,38 @@ pub fn verify_catalog(data: Vec<u8>, signature: String, public_key: String) -> b
 }
 
 #[derive(uniffi::Record)]
+pub struct Package {
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Die neuste Version der App auf GitHub als Datei mit dieser Endung.
+#[uniffi::export]
+pub fn release_package(answer: String, own: String, ending: String) -> Option<Package> {
+    let found = core::release::package(&answer, &own, &ending).ok()?;
+    Some(Package { url: found.url, size: found.size, sha256: found.sha256 })
+}
+
+/// Wo GitHub die neuste Version nennt.
+#[uniffi::export]
+pub fn release_source() -> String {
+    core::release::LATEST.into()
+}
+
+/// Wohin Spenden gehen.
+#[derive(uniffi::Record)]
+pub struct Support {
+    pub coffee: String,
+    pub lightning: String,
+}
+
+#[uniffi::export]
+pub fn support() -> Support {
+    Support { coffee: core::support::COFFEE.into(), lightning: core::support::LIGHTNING.into() }
+}
+
+#[derive(uniffi::Record)]
 pub struct Frame {
     pub bass: f32,
     pub mid: f32,

@@ -191,6 +191,19 @@ class DataTest {
         assertEquals("<p>Die ganze Geschichte</p>", episodes.single().notes)
     }
 
+    @Test
+    fun aVideoIsFoundOnlyWhereThereIsAPicture() {
+        fun video(about: String): String {
+            val other = "<podcast:alternateEnclosure $about><podcast:source uri=\"https://e.org/v\"/></podcast:alternateEnclosure>"
+            val item = "<item><title>A</title><enclosure url=\"https://e.org/1.mp3\" type=\"audio/mpeg\"/>$other</item>"
+            return Programme.parseFeed("https://e.org/f", "<rss><channel>$item</channel></rss>".byteInputStream()).second.single().video
+        }
+        assertEquals("https://e.org/v", video("type=\"application/x-mpegURL\" height=\"1080\""))
+        assertEquals("https://e.org/v", video("type=\"video/mp4\""))
+        assertEquals("", video("type=\"application/x-mpegURL\""))
+        assertEquals("", video("type=\"audio/opus\""))
+    }
+
     /** Bis Version 0.3 lagen Favoriten als ungeordnete Menge vor. */
     @Test
     fun oldFavoritesAreKept() {

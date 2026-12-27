@@ -26,6 +26,9 @@
     <string name="section_playback">Playback</string>
     <string name="autoplay">Resume on app start</string>
     <string name="wifi_only">Stream on Wi-Fi only</string>
+    <string name="videos">Show podcast videos</string>
+    <string name="videos_text">Some podcasts can also be watched. The button then appears in the player. Videos use a lot more data.</string>
+    <string name="video">Watch the video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Fast</string>
     <string name="buffer_normal">Normal</string>

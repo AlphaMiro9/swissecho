@@ -146,6 +146,7 @@ pub fn episodes(show: &Show, json: &str) -> Result<Vec<Episode>, serde_json::Err
             // Das Bild der Sendung ist quadratisch, die der Folgen sind Breitbilder.
             image: or(show.image.clone(), || small(&text(e, "imageUrl"))),
             notes: notes.join("\n\n"),
+            video: String::new(),
         })
     });
     Ok(unique(list.collect()))

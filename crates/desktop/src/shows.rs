@@ -94,6 +94,10 @@ pub enum Pod {
     Less(String, String, bool),
     Play(Box<Item>),
     Notes(Box<Item>),
+    /// Als Video anschauen.
+    Video(String),
+    /// Ob das Videoprogramm aufging.
+    Filmed(bool),
     /// Aus dem Posteingang nehmen.
     Clear(String),
     /// Als gehört merken.
@@ -334,6 +338,16 @@ impl State {
         vec![Action::Shows(Box::new(station))]
     }
 
+    /// Die Adresse des Videos zu dieser Folge, nur auf Wunsch und solange der Ton aus diesem Computer kommt.
+    pub fn video<'a>(&'a self, item: &'a Item) -> Option<&'a str> {
+        if !self.settings().videos || self.duet.is_some() || self.now.cast.is_some() {
+            return None;
+        }
+        // «Weiterhören» kennt sie nicht; der geladene Feed schon.
+        let known = self.shows.episodes.get(&item.show.id).and_then(Load::ready).and_then(|list| list.iter().find(|e| e.key() == item.episode.key()));
+        [Some(&item.episode), known].into_iter().flatten().map(|e| e.video.as_str()).find(|url| !url.is_empty())
+    }
+
     pub fn play_item(&mut self, mut item: Item) -> Vec<Action> {
         // Wer aus «Weiterhören» startet, soll trotzdem lesen können, worum es geht.
         if let Some(full) = self.shows.episodes.get(&item.show.id).and_then(Load::ready).and_then(|list| list.iter().find(|e| e.key() == item.episode.key())) {
@@ -491,6 +505,14 @@ impl State {
                 }
                 self.sheet = None;
                 return self.play_item(*item);
+            }
+            // Der Ton wartet, solange das Video in seinem eigenen Programm läuft.
+            Pod::Video(_) if !self.free() => self.say(self.texts.blocked),
+            Pod::Video(url) => return vec![Action::Engine(Command::Pause), Action::Video(url)],
+            Pod::Filmed(done) => {
+                if !done {
+                    self.say(self.texts.load_failed);
+                }
             }
             Pod::Notes(item) => {
                 // Die Seite kennt nur einen Teil der Angaben; die Folge aus dem Feed hat den ganzen Text.

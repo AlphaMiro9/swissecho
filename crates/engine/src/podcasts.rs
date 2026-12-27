@@ -74,13 +74,18 @@ impl Podcasts {
         Podcasts { agent, folder, feeds: Mutex::default(), lists: Mutex::default() }
     }
 
-    /// Folgt Weiterleitungen selbst: Wer mit https beginnt, bleibt dabei, auch wenn der Server auf http zeigt.
     fn open(&self, url: &str) -> Result<Response, String> {
+        self.follow(url).map(|(_, r)| r)
+    }
+
+    /// Folgt Weiterleitungen selbst: Wer mit https beginnt, bleibt dabei, auch wenn der Server auf http zeigt.
+    /// Nennt dazu die Adresse, an der die Antwort am Ende lag.
+    fn follow(&self, url: &str) -> Result<(Url, Response), String> {
         let mut url = Url::parse(url).map_err(|e| e.to_string())?;
         for _ in 0..REDIRECTS {
             let response = self.agent.get(url.as_str()).call().map_err(|e| e.to_string())?;
             if !response.status().is_redirection() {
-                return Ok(response);
+                return Ok((url, response));
             }
             let mut next = url.join(header(&response, "location")).map_err(|e| e.to_string())?;
             if url.scheme() == "https" && next.scheme() == "http" {
@@ -206,6 +211,46 @@ impl Podcasts {
     pub fn picture(&self, url: &str) -> Option<Vec<u8>> {
         self.get(url, PICTURE).inspect_err(|e| tracing::info!("Bild: {e}")).ok()
     }
+
+    /// Die Liste eines Videos für das Videoprogramm des Computers. Eine Adresse im Netz öffnete dort nur der Browser.
+    pub fn film(&self, url: &str) -> Result<String, String> {
+        let (base, answer) = self.follow(url)?;
+        let mut text = String::new();
+        Capped::new(answer.into_body().into_reader(), TEXT).read_to_string(&mut text).map_err(|e| e.to_string())?;
+        film_list(&base, &text).ok_or_else(|| "keine Videoliste".into())
+    }
+}
+
+/// Macht eine Liste von ihrem Ort unabhängig. Die Stufe ohne Bild fällt weg, sonst beginnt mancher Player nur mit Ton.
+fn film_list(base: &Url, text: &str) -> Option<String> {
+    let full = |to: &str| base.join(to).map_or_else(|_| to.to_owned(), String::from);
+    let pictured = text.contains("RESOLUTION=");
+    let mut out = String::new();
+    let mut skip = false;
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    if lines.next()?.trim_start_matches('\u{feff}') != "#EXTM3U" {
+        return None;
+    }
+    out.push_str("#EXTM3U\n");
+    for line in lines {
+        if !line.starts_with('#') {
+            if !std::mem::take(&mut skip) {
+                out.push_str(&full(line));
+                out.push('\n');
+            }
+            continue;
+        }
+        skip = pictured && line.starts_with("#EXT-X-STREAM-INF") && !line.contains("RESOLUTION=");
+        if skip {
+            continue;
+        }
+        match line.split_once("URI=\"").and_then(|(head, rest)| Some((head, rest.split_once('"')?))) {
+            Some((head, (to, tail))) => out.push_str(&format!("{head}URI=\"{}\"{tail}", full(to))),
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    Some(out)
 }
 
 /// Behält nur die zuletzt benutzten Dateien eines Ordners.
@@ -316,5 +361,22 @@ mod tests {
             println!("{}: {:?} {:?}", show.title, found.as_ref().map(|(_, l)| l.len()), first.map(|e| (&e.title, &e.url, web.sound(&e.id).is_some())));
         }
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_film_list_works_from_anywhere() {
+        let list = "#EXTM3U\n\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"ton/a.m3u8\",NAME=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nton/a.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1x1\n/hoch.m3u8\n";
+        let base = Url::parse("https://e.org/film/liste.m3u8?x=1").unwrap();
+        let wanted = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"https://e.org/film/ton/a.m3u8\",NAME=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1x1\nhttps://e.org/hoch.m3u8\n";
+        assert_eq!(Some(wanted.to_owned()), film_list(&base, list));
+        assert_eq!(None, film_list(&base, "<html>Nicht gefunden</html>"));
+    }
+
+    /// Für den Blick von Hand: `ADRESSE=… ZIEL=….m3u8`.
+    #[test]
+    #[ignore = "braucht Netz"]
+    fn film() {
+        let list = Podcasts::new(std::env::temp_dir()).film(&std::env::var("ADRESSE").unwrap()).unwrap();
+        std::fs::write(std::env::var("ZIEL").unwrap(), list).unwrap();
     }
 }

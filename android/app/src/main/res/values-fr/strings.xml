@@ -26,6 +26,9 @@
     <string name="section_playback">Lecture</string>
     <string name="autoplay">Reprendre au démarrage</string>
     <string name="wifi_only">Diffuser en Wi-Fi uniquement</string>
+    <string name="videos">Afficher les vidéos des podcasts</string>
+    <string name="videos_text">Certains podcasts existent aussi en vidéo. Le bouton apparaît alors dans le lecteur. Les vidéos consomment beaucoup plus de données.</string>
+    <string name="video">Regarder en vidéo</string>
     <string name="buffer">Tampon</string>
     <string name="buffer_fast">Rapide</string>
     <string name="buffer_normal">Normal</string>

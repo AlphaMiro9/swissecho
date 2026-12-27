@@ -52,6 +52,8 @@ pub struct Settings {
     pub autoplay: bool,
     /// Nicht streamen, solange das Netz Daten kostet.
     pub unmetered_only: bool,
+    /// Den Knopf zeigen, wo es eine Folge auch als Video gibt.
+    pub videos: bool,
     pub auto_update: bool,
     pub buffer: Buffer,
     pub quality: Quality,
@@ -94,6 +96,7 @@ impl Default for Settings {
             onboarded: false,
             autoplay: false,
             unmetered_only: false,
+            videos: false,
             auto_update: true,
             buffer: Buffer::Fast,
             quality: Quality::Auto,

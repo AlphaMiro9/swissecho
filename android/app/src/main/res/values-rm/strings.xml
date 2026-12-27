@@ -26,6 +26,9 @@
     <string name="section_playback">Reproducziun</string>
     <string name="autoplay">Cuntinuar cun avrir l\'app</string>
     <string name="wifi_only">Mo cun WLAN</string>
+    <string name="videos">Mussar videos da podcasts</string>
+    <string name="videos_text">Tscherts podcasts datti era sco video. Il buttun cumpara lura en il player. Videos dovran bler dapli datas.</string>
+    <string name="video">Guardar sco video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Svelt</string>
     <string name="buffer_normal">Normal</string>

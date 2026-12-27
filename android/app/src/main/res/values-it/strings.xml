@@ -26,6 +26,9 @@
     <string name="section_playback">Riproduzione</string>
     <string name="autoplay">Riprendi all\'avvio</string>
     <string name="wifi_only">Solo con Wi-Fi</string>
+    <string name="videos">Mostra i video dei podcast</string>
+    <string name="videos_text">Alcuni podcast si possono anche guardare. Il pulsante appare allora nel player. I video consumano molti più dati.</string>
+    <string name="video">Guarda il video</string>
     <string name="buffer">Buffer</string>
     <string name="buffer_fast">Veloce</string>
     <string name="buffer_normal">Normale</string>

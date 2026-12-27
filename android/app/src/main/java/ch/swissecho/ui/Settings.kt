@@ -360,6 +360,10 @@ fun SettingsScreen(player: PlayerViewModel, repository: Repository, settings: Se
                 settings.wifiOnly = it
                 News.schedule(context, repository.podcasts)
             }
+            Item(
+                R.drawable.ic_video, stringResource(R.string.videos), stringResource(R.string.videos_text), Edge.MIDDLE,
+                Modifier.toggleable(settings.videos, role = Role.Switch) { settings.videos = it }, trailing = { Tick(settings.videos) },
+            )
             Toggle(R.drawable.ic_inbox, stringResource(R.string.news_on), Edge.MIDDLE, settings.news && allowed) { on ->
                 settings.news = on
                 News.schedule(context, repository.podcasts)

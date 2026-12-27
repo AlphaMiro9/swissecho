@@ -137,6 +137,7 @@ impl State {
             .title(t.section_playback)
             .add(toggle(icons::PLAY, t.autoplay, s.autoplay, Change::Autoplay))
             .add(toggle(icons::WIFI, t.unmetered, s.unmetered_only, Change::UnmeteredOnly))
+            .add(item::builder(t.videos).icon(glyph(icons::VIDEO, 20)).description(t.videos_there).toggler(s.videos, |on| Message::Set(Change::Videos(on))))
             .add(pick(icons::EQUALIZER, t.quality, fill(t.quality_note, &[&thrifty]), quality, s.quality, Change::Quality))
             .add(pick(icons::SPEED, t.buffer, t.buffer_hint.into(), buffer, s.buffer, Change::Buffer))
             .into()

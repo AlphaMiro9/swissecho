@@ -91,8 +91,10 @@ impl State {
         let names = column::with_capacity(2).push(container(text::title4(&clip.episode.title)).max_height(60).clip(true)).push(show).spacing(2);
         let sleep = self.sleep_button();
         let notes = button::icon(sign(icons::INFO)).class(theme::Button::Standard).name(t.shownotes).tooltip(t.shownotes).on_press(Message::Pod(Pod::Notes(Box::new(clip.clone()))));
-        let buttons = row::with_capacity(4)
+        let film = self.video(clip).map(|url| button::icon(sign(icons::VIDEO)).class(theme::Button::Standard).name(t.video).tooltip(t.video).on_press(Message::Pod(Pod::Video(url.into()))));
+        let buttons = row::with_capacity(5)
             .push_maybe(self.download_button(clip).map(|b| b.class(theme::Button::Standard)))
+            .push_maybe(film)
             .push(sleep)
             .push(notes)
             .push(self.more_button())

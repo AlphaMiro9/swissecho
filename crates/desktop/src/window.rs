@@ -169,6 +169,19 @@ impl Window {
                 }
                 Task::none()
             }
+            Action::Video(url) => {
+                let list = self.cache.path("video.m3u8");
+                self.ask(move |web| {
+                    // Eine Datei spielt jedes Videoprogramm direkt aus dem Netz; eine Liste muss dafür hier liegen.
+                    let what = if url.split('?').next().is_some_and(|path| path.ends_with(".m3u8")) {
+                        web.film(&url).and_then(|text| store::write(&list, text.as_bytes()).map_err(|e| e.to_string())).map(|()| list.into_os_string())
+                    } else {
+                        Ok(url.into())
+                    };
+                    let done = what.and_then(|what| open::that_detached(what).map_err(|e| e.to_string()));
+                    Pod::Filmed(done.inspect_err(|e| tracing::error!("Video: {e}")).is_ok())
+                })
+            }
             Action::Recordings => {
                 let folder = self.recordings.clone();
                 work(move || state::Message::Recordings(favorites::recordings(&folder)))

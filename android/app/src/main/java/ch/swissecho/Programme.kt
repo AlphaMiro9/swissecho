@@ -29,7 +29,7 @@ data class Airing(val title: String, val start: Long, val end: Long)
 data class Show(val id: String, val title: String, val lead: String, val image: String)
 
 /** Eine Folge; ohne [url] muss sie über [urn] nachgeschlagen werden. */
-data class Episode(val id: String, val title: String, val show: String, val time: Long, val duration: Long, val url: String, val urn: String, val image: String, val notes: String = "") {
+data class Episode(val id: String, val title: String, val show: String, val time: Long, val duration: Long, val url: String, val urn: String, val image: String, val notes: String = "", val video: String = "") {
     /** Woran die App erkennt, ob sie schon einmal lief. */
     val key get() = url.ifEmpty { id }
 }
@@ -206,12 +206,12 @@ object Programme {
         }
     }
 
-    /** Shownotes einer laufenden Folge, leer wenn es keine gibt; gefragt wird nur, wenn sie nicht schon geladen sind. */
-    suspend fun notes(url: String, title: String, show: String, ask: Boolean): String {
-        fun List<Episode>.match() = (firstOrNull { it.url == url } ?: firstOrNull { it.title == title })?.notes
-        feeds.snapshot().values.firstNotNullOfOrNull { c -> c.feed.second.match()?.takeIf { it.isNotEmpty() } }?.let { return it }
-        if (!ask || show.isEmpty()) return ""
-        return episodes(Show(show, "", "", ""))?.match().orEmpty()
+    /** Was der Podcast zu einer laufenden Folge schreibt; gefragt wird nur, wenn es nicht schon geladen ist. */
+    suspend fun details(url: String, title: String, show: String, ask: Boolean): Episode? {
+        fun List<Episode>.match() = firstOrNull { it.url == url } ?: firstOrNull { it.title == title }
+        feeds.snapshot().values.firstNotNullOfOrNull { c -> c.feed.second.match()?.takeIf { it.notes.isNotEmpty() } }?.let { return it }
+        if (!ask || show.isEmpty()) return null
+        return episodes(Show(show, "", "", ""))?.match()
     }
 
     /** Adresse der Tondatei; manche SRG-Folgen nennen sie erst auf Nachfrage. */
@@ -246,6 +246,7 @@ object Programme {
         var first = 0L
         var item: MutableMap<String, String>? = null
         var inImage = false
+        var filmed = false
         fun content(): String = if (parser.next() == XmlPullParser.TEXT) parser.text.trim() else ""
         // Manche Feeds beginnen mit der ältesten Folge; dann steht das Neuste ganz am Schluss.
         fun complete(): Boolean {
@@ -263,7 +264,17 @@ object Programme {
                     name == "item" -> item = mutableMapOf()
                     name == "itunes:image" -> parser.getAttributeValue(null, "href")?.let { if (current != null) current["image"] = it else image = it }
                     name == "image" -> inImage = true
-                    current != null && name == "enclosure" -> parser.getAttributeValue(null, "url")?.let { current["url"] = it }
+                    current != null && name == "enclosure" -> parser.getAttributeValue(null, "url")?.let {
+                        current["url"] = it
+                        if (parser.getAttributeValue(null, "type").orEmpty().startsWith("video/")) current.putIfAbsent("video", it)
+                    }
+                    // Eine zweite Fassung. Eine Liste kann auch nur Ton enthalten; erst die Höhe verrät ein Bild.
+                    current != null && name == "podcast:alternateEnclosure" -> {
+                        val kind = parser.getAttributeValue(null, "type").orEmpty().lowercase()
+                        filmed = kind.startsWith("video/") || "mpegurl" in kind && parser.getAttributeValue(null, "height") != null
+                    }
+                    current != null && name == "podcast:source" && filmed ->
+                        parser.getAttributeValue(null, "uri")?.takeIf { it.startsWith("https://") }?.let { current.putIfAbsent("video", it) }
                     current != null && name in setOf("title", "pubDate", "itunes:duration", "guid") -> current[name] = content()
                     // Von mehreren Beschreibungen zählt die ausführlichste.
                     current != null && name in setOf("description", "content:encoded", "itunes:summary") -> content().let {
@@ -285,7 +296,7 @@ object Programme {
                         episodes += Episode(
                             current["guid"].orEmpty().ifEmpty { address }, current["title"].orEmpty(), title,
                             parseTime(current["pubDate"].orEmpty()), parseDuration(current["itunes:duration"].orEmpty()),
-                            address, "", current["image"] ?: image, current["notes"].orEmpty(),
+                            address, "", current["image"] ?: image, current["notes"].orEmpty(), current["video"].orEmpty(),
                         )
                         if (count++ == 0) first = episodes.last().time
                     }

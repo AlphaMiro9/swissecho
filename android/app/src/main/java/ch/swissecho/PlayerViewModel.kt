@@ -219,6 +219,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         c.play()
     }
 
+    /** Spielt oder will gleich spielen. */
+    val active: Boolean get() = playing || buffering
+
+    /** Der Ton wartet, solange das Video läuft, und macht dann dort weiter. */
+    fun hold() {
+        controller?.pause()
+    }
+
+    fun resumeAt(position: Long, play: Boolean) {
+        controller?.seekTo(position)
+        if (play) controller?.play()
+    }
+
     fun seekTo(position: Long) {
         controller?.seekTo(position)
     }

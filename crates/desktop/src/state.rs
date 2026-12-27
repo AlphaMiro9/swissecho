@@ -128,6 +128,7 @@ pub enum Field {
 pub enum Change {
     Autoplay(bool),
     UnmeteredOnly(bool),
+    Videos(bool),
     AutoUpdate(bool),
     Quality(Quality),
     Buffer(Buffer),
@@ -256,6 +257,8 @@ pub enum Action {
     Song(Box<Station>),
     Update,
     Open(String),
+    /// Ein Video im Videoprogramm des Computers zeigen.
+    Video(String),
     Export(String),
     Import,
     Recordings,
@@ -906,6 +909,7 @@ impl State {
         let settings = &mut self.library.settings;
         match change {
             Change::Autoplay(on) => settings.autoplay = on,
+            Change::Videos(on) => settings.videos = on,
             Change::UnmeteredOnly(on) => {
                 settings.unmetered_only = on;
                 self.blocked &= on;

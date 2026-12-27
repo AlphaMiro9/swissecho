@@ -506,13 +506,18 @@ private fun Extras(player: PlayerViewModel, repository: Repository, onSleep: () 
         val entry = if (radio) null else repository.started.firstOrNull { CLIP + it.url == player.clip?.id }
         val context = LocalContext.current
         // Der Knopf erscheint nur, wenn der Podcast etwas geschrieben hat.
-        val notes by produceState("", entry?.url) {
-            value = ""
-            if (entry != null) value = Programme.notes(entry.url, entry.title, entry.showId, !(context.settings.wifiOnly && context.metered))
+        val details by produceState<Episode?>(null, entry?.url) {
+            value = null
+            if (entry != null) value = Programme.details(entry.url, entry.title, entry.showId, !(context.settings.wifiOnly && context.metered))
         }
+        val notes = details?.notes.orEmpty()
+        // Nur auf Wunsch, und nur solange der Ton aus diesem Handy kommt.
+        val video = details?.video.orEmpty().takeIf { context.settings.videos && player.castName.isEmpty() }.orEmpty()
+        var watching by rememberSaveable { mutableStateOf(false) }
+        if (watching && entry != null && video.isNotEmpty()) VideoScreen(player, video, entry.title) { watching = false }
         var reading by rememberSaveable { mutableStateOf(false) }
         if (reading && entry != null && notes.isNotBlank()) NotesSheet(entry.title, 0, notes) { reading = false }
-        val count = (if (radio || entry != null) 3 else 2) + if (notes.isNotBlank()) 1 else 0
+        val count = (if (radio || entry != null) 3 else 2) + (if (notes.isNotBlank()) 1 else 0) + if (video.isNotEmpty()) 1 else 0
         if (radio) {
             val recording = player.recordingSince > 0
             ShapeButton(
@@ -527,6 +532,9 @@ private fun Extras(player: PlayerViewModel, repository: Repository, onSleep: () 
                 val downloads = LocalContext.current.downloads
                 DownloadButton(entry.url, entry.url, colors.onSecondaryContainer, Modifier.fillMaxSize()) { downloads.start(entry.url, entry) }
             }
+        }
+        if (video.isNotEmpty()) ShapeButton(R.drawable.ic_video, stringResource(R.string.video), part, iconSize = 24, shape = groupShape(1, count)) {
+            if (context.settings.wifiOnly && context.metered) Toast.makeText(context, R.string.wifi_blocked, Toast.LENGTH_SHORT).show() else watching = true
         }
         if (notes.isNotBlank()) ShapeButton(R.drawable.ic_info, stringResource(R.string.shownotes), part, iconSize = 24, shape = groupShape(1, count)) { reading = true }
         val asleep = player.sleepMinutes > 0

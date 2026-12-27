@@ -31,6 +31,8 @@ pub struct Episode {
     pub url: String,
     pub image: String,
     pub notes: String,
+    /// Dieselbe Folge zum Anschauen; meist leer.
+    pub video: String,
 }
 
 impl Episode {
@@ -70,6 +72,9 @@ struct Item {
     url: String,
     image: String,
     notes: String,
+    video: String,
+    /// Gerade geht es um eine zweite Fassung mit Bild.
+    filmed: bool,
 }
 
 /// Liest Kopf und neuste Folgen. Sobald genug da ist, hört es auf und spart so Daten.
@@ -184,7 +189,20 @@ fn attributes(tag: &BytesStart, item: &mut Option<Item>, show: &mut Show) {
     match (tag.name().as_ref(), item) {
         ("itunes:image", Some(item)) => item.image = value("href").unwrap_or_default(),
         ("itunes:image", None) => show.image = value("href").unwrap_or_default(),
-        ("enclosure", Some(item)) => item.url = value("url").unwrap_or_default(),
+        ("enclosure", Some(item)) => {
+            item.url = value("url").unwrap_or_default();
+            if item.video.is_empty() && value("type").is_some_and(|kind| kind.starts_with("video/")) {
+                item.video = item.url.clone();
+            }
+        }
+        ("podcast:alternateEnclosure", Some(item)) => {
+            let kind = value("type").unwrap_or_default().to_lowercase();
+            // Eine Liste kann auch nur Ton enthalten; erst die Höhe verrät ein Bild.
+            item.filmed = kind.starts_with("video/") || kind.contains("mpegurl") && value("height").is_some();
+        }
+        ("podcast:source", Some(item)) if item.filmed && item.video.is_empty() => {
+            item.video = value("uri").filter(|at| at.starts_with("https://")).unwrap_or_default();
+        }
         _ => {}
     }
 }
@@ -200,6 +218,7 @@ impl Item {
             url: self.url,
             image: if self.image.is_empty() { show.image.clone() } else { self.image },
             notes: self.notes,
+            video: self.video,
         }
     }
 }
@@ -245,6 +264,19 @@ mod tests {
 
     fn read(xml: &str) -> (Show, Vec<Episode>) {
         parse_feed("https://e.org/f", xml.as_bytes(), EPISODES).unwrap()
+    }
+
+    #[test]
+    fn a_video_is_found_only_where_there_is_a_picture() {
+        let item = |inside: &str| format!("<item><title>A</title><enclosure url=\"https://e.org/1.mp3\"/>{inside}</item>");
+        let other = |about: &str| item(&format!("<podcast:alternateEnclosure {about}><podcast:source uri=\"https://e.org/v\"/></podcast:alternateEnclosure>"));
+        let video = |item: String| read(&format!("<rss><channel>{item}</channel></rss>")).1.remove(0).video;
+        assert_eq!("https://e.org/v", video(other("type=\"application/x-mpegURL\" height=\"1080\"")));
+        assert_eq!("https://e.org/v", video(other("type=\"video/mp4\"")));
+        assert_eq!("", video(other("type=\"application/x-mpegURL\"")));
+        assert_eq!("", video(other("type=\"audio/opus\"")));
+        assert_eq!("", video(item("")));
+        assert_eq!("https://e.org/1.mp4", video("<item><enclosure url=\"https://e.org/1.mp4\" type=\"video/mp4\"/></item>".into()));
     }
 
     /// Erzeugt den Feed erst beim Lesen und zählt, wie viel davon geholt wurde.

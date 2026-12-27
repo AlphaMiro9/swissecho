@@ -26,6 +26,9 @@
     <string name="section_playback">Wiedergabe</string>
     <string name="autoplay">Beim Start weiterspielen</string>
     <string name="wifi_only">Nur über WLAN streamen</string>
+    <string name="videos">Videos zu Podcasts zeigen</string>
+    <string name="videos_text">Einige Podcasts gibt es auch zum Anschauen. Der Knopf erscheint dann im Player. Videos brauchen viel mehr Daten.</string>
+    <string name="video">Als Video anschauen</string>
     <string name="buffer">Puffer</string>
     <string name="buffer_fast">Schnell</string>
     <string name="buffer_normal">Normal</string>

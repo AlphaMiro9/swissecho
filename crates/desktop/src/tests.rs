@@ -231,6 +231,22 @@ fn pairing_is_offered_only_once() {
 }
 
 #[test]
+fn a_video_is_shown_only_on_request() {
+    let mut state = state("de");
+    let show = podcast(0);
+    let mut list = episodes(0);
+    // Wer weiterhört, hat eine Folge ohne diese Angabe; sie steht nur im Feed.
+    let item = Item { show: show.clone(), episode: list[0].clone() };
+    list[0].video = "https://e.org/v.m3u8".into();
+    state.shows.episodes.insert(show.id, Load::Ready(list));
+    assert_eq!(None, state.video(&item), "von Haus aus nicht");
+    state.update(Message::Set(Change::Videos(true)));
+    assert_eq!(Some("https://e.org/v.m3u8"), state.video(&item));
+    let done = state.update(Message::Pod(Pod::Video("https://e.org/v.m3u8".into())));
+    assert!(matches!(&done[..], [Action::Engine(Command::Pause), Action::Video(url)] if url == "https://e.org/v.m3u8"));
+}
+
+#[test]
 fn the_dial_folds_away() {
     let mut state = state("de");
     playing(&mut state, 0, "");

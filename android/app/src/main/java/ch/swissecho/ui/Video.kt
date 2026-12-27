@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,20 +27,25 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
@@ -66,10 +71,10 @@ private const val SHOWN = 3000L
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoScreen(player: PlayerViewModel, url: String, title: String, close: () -> Unit) {
+fun VideoScreen(player: PlayerViewModel) {
+    val url = player.film.ifEmpty { return }
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val end by rememberUpdatedState(close)
     var playing by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(true) }
     var ratio by remember { mutableFloatStateOf(16f / 9f) }
@@ -77,20 +82,23 @@ fun VideoScreen(player: PlayerViewModel, url: String, title: String, close: () -
     var length by remember { mutableLongStateOf(0L) }
     var shown by remember { mutableStateOf(true) }
     var dragged by remember { mutableStateOf<Float?>(null) }
-    // Über das Drehen des Handys hinaus: Danach pausiert der Ton ja schon.
-    val resume = rememberSaveable { player.active }
     val film = remember {
         ExoPlayer.Builder(context)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
     }
+    val end = {
+        player.seekTo(film.currentPosition)
+        player.endFilm()
+    }
     DisposableEffect(film) {
         val listener = object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
-                playing = player.playWhenReady
-                loading = player.playbackState == Player.STATE_BUFFERING
-                if (player.duration != C.TIME_UNSET) length = player.duration
+            override fun onEvents(source: Player, events: Player.Events) {
+                playing = source.playWhenReady
+                loading = source.playbackState == Player.STATE_BUFFERING
+                if (source.duration != C.TIME_UNSET) length = source.duration
+                if (source.playbackState == Player.STATE_ENDED) end()
             }
 
             override fun onVideoSizeChanged(size: VideoSize) {
@@ -103,19 +111,19 @@ fun VideoScreen(player: PlayerViewModel, url: String, title: String, close: () -
                 end()
             }
         }
-        player.hold()
         film.addListener(listener)
         film.setMediaItem(MediaItem.fromUri(url), player.position)
         film.playWhenReady = true
         film.prepare()
         onDispose {
-            val at = film.currentPosition
+            // Das Handy wurde nur gedreht: Gleich geht es an derselben Stelle weiter.
+            if (player.film.isNotEmpty()) player.seekTo(film.currentPosition)
             film.removeListener(listener)
             film.release()
-            // Beim Drehen des Handys kommt gleich das nächste Bild; der Ton soll dazwischen nicht aufblitzen.
-            player.resumeAt(at, resume && activity?.isChangingConfigurations != true)
         }
     }
+    // Der Wecker geht vor, und seine Knöpfe lägen unter dem Bild.
+    LaunchedEffect(player.alarming) { if (player.alarming) player.endFilm() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) end() }
     LaunchedEffect(film) {
         while (true) {
@@ -133,36 +141,46 @@ fun VideoScreen(player: PlayerViewModel, url: String, title: String, close: () -
         delay(SHOWN)
         shown = false
     }
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(end, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Mit den Knöpfen verschwinden auch die Leisten des Systems.
+        val view = LocalView.current
+        LaunchedEffect(shown) {
+            val bars = (view.parent as? DialogWindowProvider)?.window?.let { WindowCompat.getInsetsController(it, view) } ?: return@LaunchedEffect
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (shown) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
         Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = stringResource(R.string.more)) { shown = !shown }, Alignment.Center) {
             AndroidView({ SurfaceView(it).apply { keepScreenOn = true; film.setVideoSurfaceView(this) } }, Modifier.aspectRatio(ratio))
             if (loading) CircularProgressIndicator(color = Color.White)
-            if (shown) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).safeDrawingPadding()) {
-                Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(close) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), tint = Color.White) }
-                    Text(title, Modifier.padding(horizontal = 8.dp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton({ film.playWhenReady = !film.playWhenReady }, Modifier.align(Alignment.Center).size(96.dp)) {
-                    if (!loading) Icon(
-                        painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                        stringResource(if (playing) R.string.pause else R.string.play), Modifier.size(64.dp), tint = Color.White,
-                    )
-                }
-                if (length > 0) Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val at = dragged ?: position.toFloat()
-                    Text(time(at.toLong()), color = Color.White)
-                    Slider(
-                        at.coerceIn(0f, length.toFloat()), { dragged = it }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = 0f..length.toFloat(),
-                        onValueChangeFinished = {
-                            dragged?.let { film.seekTo(it.toLong()); position = it.toLong() }
-                            dragged = null
-                        },
-                    )
-                    Text(time(length), color = Color.White)
+            // Über dem Bild ist es immer dunkel, auch wenn das System hell ist.
+            MaterialTheme(systemColors(context, true)) {
+                if (shown) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).safeDrawingPadding()) {
+                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(end) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), tint = Color.White) }
+                        Text(player.clip?.title.orEmpty(), Modifier.padding(horizontal = 8.dp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton({ film.playWhenReady = !film.playWhenReady }, Modifier.align(Alignment.Center).size(96.dp)) {
+                        if (!loading) Icon(
+                            painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                            stringResource(if (playing) R.string.pause else R.string.play), Modifier.size(64.dp), tint = Color.White,
+                        )
+                    }
+                    if (length > 0) Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val at = dragged ?: position.toFloat()
+                        val label = stringResource(R.string.position)
+                        Text(clock(at.toLong()), color = Color.White)
+                        TimeBar(
+                            at / length, { dragged = it * length },
+                            {
+                                dragged?.let { film.seekTo(it.toLong()); position = it.toLong() }
+                                dragged = null
+                            },
+                            clock(at.toLong()), true, Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
+                        )
+                        Text(clock(length), color = Color.White)
+                    }
                 }
             }
         }
     }
 }
-
-private fun time(ms: Long): String = android.text.format.DateUtils.formatElapsedTime(ms / 1000)

@@ -220,16 +220,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Spielt oder will gleich spielen. */
-    val active: Boolean get() = playing || buffering
+    private val active: Boolean get() = playing || buffering
+
+    /** Die Adresse des Videos, das gerade den Bildschirm füllt; sonst leer. Bleibt beim Drehen des Handys stehen. */
+    var film by mutableStateOf("")
+        private set
+    private var resume = false
 
     /** Der Ton wartet, solange das Video läuft, und macht dann dort weiter. */
-    fun hold() {
+    fun watch(url: String) {
+        resume = active
         controller?.pause()
+        film = url
     }
 
-    fun resumeAt(position: Long, play: Boolean) {
-        controller?.seekTo(position)
-        if (play) controller?.play()
+    fun endFilm() {
+        film = ""
+        if (resume) controller?.play()
     }
 
     fun seekTo(position: Long) {

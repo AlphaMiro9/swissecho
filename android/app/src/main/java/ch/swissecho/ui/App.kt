@@ -14,6 +14,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.FilledTonalButton
@@ -22,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
@@ -153,6 +155,12 @@ private val FALLBACK_DARK = darkColorScheme(
     surfaceContainer = Color(0xFF141830),
 )
 
+/** Die Farben des Systems, wo es welche gibt. */
+internal fun systemColors(context: Context, dark: Boolean): ColorScheme = when {
+    Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    else -> if (dark) FALLBACK_DARK else FALLBACK_LIGHT
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SwissEchoApp(player: PlayerViewModel) {
@@ -160,10 +168,7 @@ fun SwissEchoApp(player: PlayerViewModel) {
     val settings = context.settings
     val repository = context.repository
     val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        else -> if (dark) FALLBACK_DARK else FALLBACK_LIGHT
-    }
+    val colors = systemColors(context, dark)
     MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive()) {
         val frame = rememberAudioFrame(player.playing)
         var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -231,6 +236,7 @@ fun SwissEchoApp(player: PlayerViewModel) {
                 val devices = context.devices
                 devices.invitation?.let { ConnectSheet(it) { devices.invitation = null } }
                 if (known) Pairing(settings, !player.alarming)
+                VideoScreen(player)
             }
         }
     }
